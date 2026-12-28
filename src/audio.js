@@ -238,6 +238,12 @@ export const sfx = {
       for (const f of [120, 240, 360]) tone({ freq: f, type: 'sawtooth', dur: len, attack: 0.008, gain: 0.05, delay: at, wet: 0.15 });
     }
   },
+  // a quick catch of breath, then a long relieved exhale
+  sigh() {
+    noise({ freq: 900, to: 1700, type: 'bandpass', q: 0.9, dur: 0.45, attack: 0.3, gain: 0.28, wet: 0 });
+    noise({ freq: 1200, to: 380, type: 'bandpass', q: 0.8, dur: 1.4, attack: 0.18, gain: 0.85, delay: 0.55, wet: 0.1 });
+    tone({ freq: 165, to: 105, type: 'triangle', dur: 0.8, attack: 0.15, gain: 0.05, delay: 0.6, wet: 0 });
+  },
   paper: () => noise({ freq: 3000, to: 1200, type: 'bandpass', q: 0.6, dur: 0.18, attack: 0.02, gain: 0.3 }),
   whoosh: () => noise({ freq: 300, to: 700, type: 'bandpass', q: 0.8, dur: 0.7, attack: 0.3, gain: 0.2 }),
   // cylinder ratchet

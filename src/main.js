@@ -35,7 +35,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 16';
+const VERSION = 'Version 17';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · E sprint on/off · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -139,7 +139,7 @@ function startHunt() {
   }
 
   Object.assign(G, {
-    state: 'play', world, scene: world.scene, gun, rest, flash, muzzle, flare, flareT: 0, shake: 0, exert: 0, animals, night,
+    state: 'play', world, scene: world.scene, gun, rest, flash, muzzle, flare, flareT: 0, shake: 0, fear: 0, surge: 0, animals, night,
     weapon: new Weapon(pick.gun, pick.shells), goal: { deer: 1, rabbit: 2, turkey: 3 }[pick.animal] || 2,
     kills: 0, time: 0, scope: false, recoil: 0, work: 0, msgT: 0, stepT: 0, cricketT: 1,
     act: null, beatT: 1, fighting: false, fightT: 0, fightCooldown: 12, canFlee: false, stabT: 0, stabUsed: false,
@@ -287,7 +287,9 @@ function damage(a, shell, { n, dist }) {
   a.hp -= dmg;
   if (a.hp <= 0.001) {
     a.kill(); G.kills++; say(`${a.kind[0].toUpperCase() + a.kind.slice(1)} down`);
-    if (G.kills >= G.goal) G.winT = 2.3;
+    if (G.night) { G.surge = 6; G.fear = 0; G.beatT = Math.min(G.beatT, 0.25); }
+    // at night, leave time to hear yourself breathe out before the end screen
+    if (G.kills >= G.goal) G.winT = G.night ? 6.5 : 2.3;
   } else if (dmg > 0) { a.scared = G.night ? 2 : 8; say('Hit'); }
   else { a.scared = 1.5; say('Too far for buckshot to stop it'); }
 }
@@ -476,6 +478,34 @@ function finish(won, text, mauledBy) {
   }, mauledBy ? 150 : 900);
 }
 
+// Night only. It never stops, races when you can see a predator, and after a kill
+// pounds even harder for a moment before you let out your breath and it settles.
+function heartbeat(dt, look) {
+  let target = 0;
+  for (const a of G.animals) {
+    if (a.dead) continue;
+    const to = a.pos.clone().setY(a.pos.y + 0.8).sub(camera.position), d = to.length();
+    to.divideScalar(d);
+    const facing = to.dot(look);
+    // close enough to make out in the dark, or caught in the flashlight
+    const visible = facing > 0.65 && (d < 14 || (player.beam && facing > 0.88 && d < 36)) && blocked(camera.position, to, d) >= d - 1;
+    if (visible) target = Math.max(target, 0.6 + 0.4 * THREE.MathUtils.clamp((30 - d) / 24, 0, 1));
+  }
+  // jumps quickly on a sighting, and takes a few seconds to calm down once it is out of sight
+  G.fear = target > G.fear ? Math.min(target, G.fear + dt * 2.5) : Math.max(target, G.fear - dt / 4);
+  let rush = 0;
+  if (G.surge > 0) {
+    const before = G.surge;
+    G.surge -= dt;
+    rush = THREE.MathUtils.clamp(G.surge / 3.5, 0, 1); // full for the first 2.5 s, then eases off
+    if (before > 3.5 && G.surge <= 3.5) sfx.sigh();
+  }
+  if ((G.beatT -= dt) < 0) {
+    sfx.heartbeat(0.5 + Math.max(G.fear, rush) * 0.8);
+    G.beatT = THREE.MathUtils.lerp(1.1 - 0.65 * G.fear, 0.3, rush);
+  }
+}
+
 function update(dt) {
   G.time += dt;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
@@ -500,21 +530,11 @@ function update(dt) {
   const look = camera.getWorldDirection(new THREE.Vector3());
   setListener(camera.position, look);
   G.world.follow(player.pos);
-  // running gets your heart going, and it takes a few seconds to settle
-  G.exert = THREE.MathUtils.clamp(G.exert + (player.sprint && player.moving && !player.crawl && !G.scope ? dt * 1.6 : -dt / 3.5), 0, 1);
-  if (!G.night) {
-    G.beatT -= dt;
-    if (G.exert > 0.3 && G.beatT < 0) { sfx.heartbeat(0.35 + G.exert * 0.45); G.beatT = 0.95 - 0.45 * G.exert; }
-  }
   G.world.mist(dt, camera, look, G.flash ? Math.min(1, G.flash.intensity / G.flash.userData.base) : 0);
 
   if (G.night) {
     player.beam = !!G.flash && G.flash.intensity > G.flash.userData.base * 0.5;
-    // your own heart, faster and louder the closer they get
-    const near = Math.min(40, ...G.animals.filter((a) => !a.dead).map((a) => a.pos.distanceTo(player.pos)));
-    const fear = THREE.MathUtils.clamp((30 - near) / 26, 0, 1);
-    // never stops at night: closer predators and sprinting both speed it up
-    if ((G.beatT -= dt) < 0) { sfx.heartbeat(0.5 + Math.max(fear, G.exert * 0.5) * 0.8); G.beatT = Math.max(0.38, 1.1 - 0.65 * fear - 0.45 * G.exert); }
+    heartbeat(dt, look);
     const [bear, tiger] = G.animals;
     const apart = bear.pos.distanceTo(tiger.pos);
     G.fightCooldown -= dt;
