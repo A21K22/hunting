@@ -26,7 +26,7 @@ function shine(root, amount) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 5';
+const VERSION = 'Version 6';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -330,55 +330,135 @@ function stab() {
 
 function startScare(a) {
   G.state = 'scare'; G.canFlee = false; G.scope = false;
-  G.scare = { a, t: 0, hit: false, pitch: player.pitch, eye: player.eye, gun: G.gun.position.clone() };
-  stopAmbient(); sfx.scream(a.kind); a.openMouth();
+  G.scare = { a, t: 0, stage: 0, pitch: player.pitch, eye: player.eye, gun: G.gun.position.clone() };
+  stopAmbient(); sfx.stalk();
   $('hud').classList.add('hidden');
   G.gun.visible = true;
   camera.fov = 70; camera.updateProjectionMatrix();
   a.obj.rotation.order = 'YXZ';
-  const fill = new THREE.PointLight(0x9fb4e0, 8, 6); fill.position.set(-0.9, 0.2, 0.2); camera.add(fill);
+  a.obj.traverse((o) => { o.frustumCulled = false; });
+  const s = G.scare;
+  s.head = findBone(a.obj, /head(?!.*end)/i);
+  s.jaw = findBone(a.obj, /jaw(?!.*end)/i);
+  if (s.head && s.jaw) dressMouth(a, s.head, s.jaw);
+  // hard side light on the face
+  s.fill = new THREE.PointLight(0xffd2b0, 0, 5); s.fill.position.set(-0.55, 0.12, -0.2); camera.add(s.fill);
+  $('fade').style.transition = 'none';
 }
-// the animal hits you, you land on your back with the gun thrown skyward, and it stands over you
+// adds fangs and darkens the inside of the mouth, which the downloaded model leaves bare
+function dressMouth(a, head, jaw) {
+  a.obj.position.set(0, 0, 0); a.obj.rotation.set(0, 0, 0);
+  a.play('idle'); a.obj.userData.mixer?.update(0.3); a.obj.updateMatrixWorld(true);
+  const n = new THREE.Vector3();
+  a.obj.traverse((m) => {
+    if (!m.isSkinnedMesh) return;
+    const { skinIndex, skinWeight, normal, position } = m.geometry.attributes;
+    const colour = new Float32Array(position.count * 3).fill(1);
+    let found = false;
+    for (let i = 0; i < position.count; i++) {
+      let w = 0;
+      for (let c = 0; c < 4; c++) if (/jaw|tongue/i.test(m.skeleton.bones[skinIndex.getComponent(i, c)].name)) w += skinWeight.getComponent(i, c);
+      n.fromBufferAttribute(normal, i); m.applyBoneTransform(i, n.add(new THREE.Vector3().fromBufferAttribute(position, i)));
+      n.sub(m.applyBoneTransform(i, new THREE.Vector3().fromBufferAttribute(position, i))).transformDirection(m.matrixWorld);
+      if (w > 0.15 && n.y > 0.1) { colour.set([0.16, 0.025, 0.02], i * 3); found = true; }
+    }
+    if (!found) return;
+    m.geometry = m.geometry.clone(); m.geometry.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+    m.material = m.material.clone(); m.material.vertexColors = true;
+  });
+  const enamel = new THREE.MeshStandardMaterial({ color: 0xd9ceb0, roughness: 0.35 });
+  const at = head.getWorldPosition(new THREE.Vector3());
+  const tooth = (bone, x, y, z, length, down) => {
+    const t = new THREE.Mesh(new THREE.ConeGeometry(length * 0.19, length * 0.8, 8), enamel);
+    t.position.set(at.x + x, at.y + y, at.z + z - 0.012); t.rotation.x = down ? Math.PI : 0;
+    a.obj.parent.add(t); t.updateMatrixWorld(true); bone.attach(t);
+  };
+  for (const side of [-1, 1]) {
+    tooth(head, side * 0.048, -0.3, 0.35, 0.07, true);
+    tooth(jaw, side * 0.04, -0.272, 0.32, 0.055, false);
+  }
+  for (const x of [-0.024, -0.008, 0.008, 0.024]) { tooth(head, x, -0.29, 0.375, 0.022, true); tooth(jaw, x, -0.285, 0.35, 0.018, false); }
+}
+function findBone(root, re) {
+  let found = null;
+  root.traverse((o) => { if (!found && o.isBone && re.test(o.name)) found = o; });
+  return found;
+}
+// move a downloaded model so that its head sits exactly at the target point
+const headAt = new THREE.Vector3();
+function placeHead(a, head, target) {
+  a.obj.position.copy(a.pos);
+  a.obj.updateMatrixWorld(true);
+  head.getWorldPosition(headAt);
+  a.pos.add(target).sub(headAt);
+  a.obj.position.copy(a.pos);
+}
+// lights out, something breathing, then its face, then you are on your back
 function updateScare(dt) {
   const s = G.scare, a = s.a, t = (s.t += dt);
   const smooth = (x) => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
-  const charge = Math.min(1, t / 0.28), fall = smooth((t - 0.28) / 0.6), loom = smooth((t - 0.7) / 0.9);
-  if (!s.hit && t >= 0.28) { s.hit = true; sfx.slam(); }
+  const DARK = 0.16, FACE = 1.5, HIT = 2.35, LUNGE = 3.55, END = 3.85;
+  if (s.stage === 0 && t >= DARK) { s.stage = 1; }
+  if (s.stage === 1 && t >= FACE) { s.stage = 2; sfx.scream(a.kind); a.play('idle'); }
+  if (s.stage === 2 && t >= HIT) { s.stage = 3; sfx.slam(); a.openMouth(); }
+  if (s.stage === 3 && t >= LUNGE) { s.stage = 4; sfx.scream(a.kind); }
+
+  const fall = smooth((t - HIT) / 0.5), lunge = smooth((t - LUNGE) / (END - LUNGE));
+  const inFace = t >= FACE && t < HIT;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   const ground = player.pos.y;
   G.muzzle.intensity = 0;
-  const shake = s.hit ? 0.07 * Math.max(0, 1 - (t - 0.28) / 0.8) : 0.01;
-  const bounce = Math.sin(Math.min(1, Math.max(0, (t - 0.88) / 0.25)) * Math.PI) * 0.07;
-  camera.position.set(player.pos.x - fx * fall * 0.7, ground + s.eye + (0.32 - s.eye) * fall * fall + bounce, player.pos.z - fz * fall * 0.7);
-  camera.rotation.set(s.pitch + (1.12 - s.pitch) * fall + (Math.random() - 0.5) * shake, player.yaw + (Math.random() - 0.5) * shake, -0.22 * fall + (Math.random() - 0.5) * shake);
 
-  // gun is flung up and settles pointing at the sky
-  const kick = Math.sin(Math.min(1, Math.max(0, (t - 0.28) / 0.7)) * Math.PI);
+  // screen is black until the face appears, and again at the last instant
+  const black = (t >= DARK && t < FACE) || t >= END;
+  $('fade').style.opacity = black ? 1 : t < DARK ? (Math.random() < 0.5 ? 0.85 : 0) : 0;
+
+  const shake = inFace ? 0.05 : t >= HIT ? 0.08 * Math.max(0.15, 1 - (t - HIT) / 0.8) : 0;
+  const jitter = () => (Math.random() - 0.5) * shake;
+  camera.position.set(player.pos.x - fx * fall * 0.7, ground + s.eye + (0.32 - s.eye) * fall * fall, player.pos.z - fz * fall * 0.7);
+  const level = t < DARK ? s.pitch : 0;
+  camera.rotation.set(level + (1.02 - level) * fall + jitter(), player.yaw + jitter(), -0.22 * fall + jitter());
+  camera.updateMatrixWorld();
+
+  // gun is out of sight for the face, then flung up at the sky
+  const kick = Math.sin(Math.min(1, Math.max(0, (t - HIT) / 0.7)) * Math.PI);
+  G.gun.visible = t < DARK || t >= HIT;
   G.gun.position.set(s.gun.x + 0.06 * fall, s.gun.y + 0.1 * kick - 0.02 * fall, s.gun.z - 0.06 * fall);
   G.gun.rotation.set(0.75 * kick + 0.28 * fall, 0.16 * fall, -0.5 * fall);
 
-  // the animal: rushes in low, then rears over you
-  const head = a.kind === 'bear' ? [1.3, 1.25] : [1.05, 1.35];
-  const rear = 0.1 - 0.5 * fall;                                         // head comes down at you
-  const hy = head[0] * Math.cos(rear) + head[1] * Math.sin(rear), hz = head[1] * Math.cos(rear) - head[0] * Math.sin(rear);
-  const dist = 3.6 - 2.6 * charge * charge - 0.15 * loom;                 // head distance from where you stood
-  const headY = 1.25 + 0.5 * fall - 0.25 * loom + Math.sin(t * 23) * 0.02;
-  a.obj.rotation.set(-rear, player.yaw + Math.sin(t * 19) * 0.05 * fall, Math.sin(t * 27) * 0.02);
-  const side = 0.22 * fall;                                             // left of the gun
-  a.pos.set(player.pos.x + fx * (dist - 0.7 * fall + hz) + fz * side, ground + headY - hy, player.pos.z + fz * (dist - 0.7 * fall + hz) - fx * side);
-  // downloaded models rear up with their own attack animation, so keep their feet on the ground
-  if (!a.legs) {
-    const away = dist - 0.7 * fall + 1.15 * Math.max(fall, 1 - charge);
-    a.obj.rotation.set(0, player.yaw, 0);
-    a.pos.set(player.pos.x + fx * away + fz * side, ground, player.pos.z + fz * away - fx * side);
+  if (s.stage >= 2) {
+    // where its head is, measured from your eyes: distance ahead, height, sideways
+    const near = smooth((t - FACE) / 0.14), creep = smooth((t - FACE - 0.14) / 0.7);
+    let ahead = 1.5 - 0.72 * near - 0.12 * creep, up = 0.02, side = 0;
+    if (t >= HIT) {
+      ahead = 0.75 + 0.15 * fall - 0.55 * lunge;
+      up = 0.02 + 0.85 * fall - 0.08 * smooth((t - HIT - 0.6) / 0.6) - 0.2 * lunge;
+      side = 0.18 * fall * (1 - lunge);
+    }
+    const eye = camera.position;
+    const target = new THREE.Vector3(eye.x + fx * ahead + fz * side + jitter(), eye.y + up + jitter(), eye.z + fz * ahead - fx * side + jitter());
+    const open = inFace ? 0.35 + 0.2 * near + Math.sin(t * 46) * 0.06 : 0; // the attack clip moves its own jaw
+    a.obj.rotation.set(inFace && s.head ? -0.3 : 0, player.yaw + Math.sin(t * 31) * 0.06, Math.sin(t * 37) * 0.05);
+    if (s.head) {
+      if (s.jaw && s.jawRest) s.jaw.quaternion.copy(s.jawRest);
+      a.obj.userData.mixer?.update(dt);
+      if (s.jaw) { (s.jawRest ||= new THREE.Quaternion()).copy(s.jaw.quaternion); s.jaw.rotateZ(open); }
+      placeHead(a, s.head, target);
+    } else {
+      // stand-in models: offsets of the head from the feet
+      const h = a.kind === 'bear' ? [1.3, 1.25] : [1.05, 1.35];
+      a.pos.set(target.x + fx * h[1], target.y - h[0], target.z + fz * h[1]);
+      a.obj.userData.mixer?.update(dt);
+    }
   }
-  a.obj.userData.mixer?.update(dt);
 
+  s.fill.intensity = inFace ? 2.2 + Math.random() * 2.5 : t >= HIT && t < END ? 1.2 + Math.random() : 0;
   if (G.flash) {
-    G.flash.target.position.set(0, 7 * fall, -12);                        // the beam swings up with the gun
-    G.flash.intensity = G.flash.userData.base * (t > 1.7 ? 0 : (0.6 + Math.random() * 0.3) * Math.pow(1 - fall, 2) * 0.35);
+    G.flash.target.position.set(0, 7 * fall, -12);
+    const strobe = Math.random() < 0.18 ? 0.01 : 0.05 + Math.random() * 0.03;
+    G.flash.intensity = G.flash.userData.base * (t < DARK ? Math.random() : inFace ? strobe : t >= HIT ? strobe * 0.6 : 0);
   }
-  if (t > 2.3) finish(false, a.kind === 'bear' ? 'The bear got you.' : 'The tiger got you.', a.kind);
+  if (t > END + 0.35) finish(false, a.kind === 'bear' ? 'The bear got you.' : 'The tiger got you.', a.kind);
 }
 function flicker(dt) {
   if (!G.flash) return;

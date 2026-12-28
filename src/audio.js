@@ -133,6 +133,12 @@ export const sfx = {
     clack(0.22, 0.7); clack(0.4, 0.35);
     noise({ freq: 700, type: 'bandpass', q: 1.5, dur: 0.7, gain: 0.35, delay: 0.55, attack: 0.25 }); // winded breath
   },
+  // the silence before it: heartbeat and something breathing next to your ear
+  stalk() {
+    for (const t of [0.2, 0.62, 0.96, 1.24]) for (const [d, g] of [[0, 1.3], [0.13, 0.9]]) tone({ freq: 62, to: 38, dur: 0.14, gain: g, delay: t + d, wet: 0 });
+    noise({ freq: 420, type: 'bandpass', q: 1.4, dur: 0.55, gain: 0.5, attack: 0.3, delay: 0.3, brown: true });
+    noise({ freq: 520, type: 'bandpass', q: 1.4, dur: 0.5, gain: 0.8, attack: 0.25, delay: 0.95, brown: true });
+  },
   scream(kind) {
     const bear = kind === 'bear';
     animalVoice(bear ? { f0: 170, f1: 70, dur: 1.9, gain: 1.5, formant: 1500, rasp: 29 } : { f0: 420, f1: 190, dur: 1.6, gain: 1.4, formant: 3200, rasp: 43 });
