@@ -346,28 +346,8 @@ export class Animal {
     this.move(dt, this.graze ? 0 : this.s.walk, this.target.x, this.target.y, trunks);
   }
 
-  // Jumpscare: open the jaws (stand-in models) or play the attack clip
-  openMouth() {
-    this.play('attack');
-    if (!this.legs) return;
-    const tiger = this.kind === 'tiger';
-    const [y, z] = tiger ? [0.9, 1.58] : [1.04, 1.62];
-    const g = new THREE.Group(); g.position.set(0, y, z); this.obj.add(g);
-    const inside = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshStandardMaterial({ color: 0x1a0705, roughness: 0.9 }));
-    inside.scale.set(0.11, 0.16, 0.11); inside.position.y = -0.04; g.add(inside);
-    const jaw = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), mat(tiger ? 0xd9ccb6 : 0x4a3020));
-    jaw.scale.set(0.095, 0.035, 0.12); jaw.position.set(0, -0.19, 0.02); jaw.rotation.x = 0.35; g.add(jaw);
-    const glint = new THREE.MeshBasicMaterial({ color: 0xffb020 });
-    const [ex, ey, ez, er] = tiger ? [0.1, 1.15, 1.505, 0.026] : [0.16, 1.43, 1.375, 0.032];
-    for (const s of [-1, 1]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(er, 16, 12), glint); eye.position.set(s * ex, ey, ez); this.obj.add(eye);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(er * 0.55, 12, 10), new THREE.MeshBasicMaterial({ color: 0x050302 }));
-      pupil.scale.x = 0.45; pupil.position.set(s * ex, ey, ez + er * 0.8); this.obj.add(pupil); }
-    const ivory = new THREE.MeshStandardMaterial({ color: 0xf0e9d2, roughness: 0.35 });
-    for (const [x, h] of [[-0.065, 0.085], [-0.032, 0.035], [0, 0.03], [0.032, 0.035], [0.065, 0.085]]) for (const up of [1, -1]) {
-      const fang = new THREE.Mesh(new THREE.ConeGeometry(h * 0.18, h, 10), ivory);
-      fang.position.set(x, up > 0 ? 0.08 - h / 2 : -0.17 + h / 2, 0.095 - Math.abs(x) * 0.3); if (up > 0) fang.rotation.x = Math.PI; g.add(fang);
-    }
-  }
+  // knockdown: models with an attack clip play it
+  openMouth() { this.play('attack'); }
 
   // Night predators. Returns true when this animal reaches the player.
   updateHunter(dt, player, other, night, trunks) {

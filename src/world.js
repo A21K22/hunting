@@ -53,6 +53,16 @@ export function buildWorld(night) {
     moon.position.set(30, 45, -70); scene.add(moon);
     const disc = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow('170,195,255'), fog: false, depthWrite: false }));
     disc.position.set(120, 140, -300); disc.scale.setScalar(55); scene.add(disc);
+    // stars, so there is a sky to look up at
+    const pts = [];
+    for (let i = 0; i < 1400; i++) {
+      const a = rnd() * 6.283, h = 0.08 + rnd() * 0.92, r = Math.sqrt(1 - h * h) * 400;
+      pts.push(Math.cos(a) * r, h * 400, Math.sin(a) * r);
+    }
+    const stars = new THREE.BufferGeometry();
+    stars.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xaebbd8, size: 1.6, sizeAttenuation: false, fog: false })));
+    seed = 7;
   } else {
     scene.fog = new THREE.FogExp2(0xd8c9ae, 0.0085);
     const sky = new Sky(); sky.scale.setScalar(4000);

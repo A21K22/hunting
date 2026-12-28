@@ -26,7 +26,7 @@ function shine(root, amount) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 3';
+const VERSION = 'Version 4';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -170,7 +170,7 @@ function startHunt() {
 
   let flash = null;
   if (pick.attach === 'flashlight') {
-    flash = new THREE.SpotLight(0xfff1d0, 170, 55, 0.34, 0.45, 1.6);
+    flash = new THREE.SpotLight(0xfff1d0, 750, 60, 0.42, 0.55, 1.6);
     flash.position.set(0.17, -0.19, -1.05); flash.target.position.set(0, 0, -12);
     flash.userData.base = flash.intensity;
     flash.castShadow = true; flash.shadow.mapSize.set(1024, 1024);
@@ -329,26 +329,50 @@ function stab() {
 }
 
 function startScare(a) {
-  G.state = 'scare'; G.scare = { a, t: 0 }; G.canFlee = false; G.scope = false;
+  G.state = 'scare'; G.canFlee = false; G.scope = false;
+  G.scare = { a, t: 0, hit: false, pitch: player.pitch, eye: player.eye, gun: G.gun.position.clone() };
   stopAmbient(); sfx.scream(a.kind); a.openMouth();
-  $('hud').classList.add('hidden'); G.gun.visible = false;
+  $('hud').classList.add('hidden');
+  G.gun.visible = true;
   camera.fov = 70; camera.updateProjectionMatrix();
-  const lamp = new THREE.PointLight(0xffd9b0, 3, 6); lamp.position.set(0.35, 0.35, 0.2); camera.add(lamp);
+  a.obj.rotation.order = 'YXZ';
+  const fill = new THREE.PointLight(0x9fb4e0, 8, 6); fill.position.set(-0.9, 0.2, 0.2); camera.add(fill);
 }
-// the animal rushes right up to your face and screams
+// the animal hits you, you land on your back with the gun thrown skyward, and it stands over you
 function updateScare(dt) {
-  const { a } = G.scare, t = (G.scare.t += dt);
-  const [hy, hz] = a.kind === 'bear' ? [1.22, 1.2] : [1.0, 1.35];
-  const k = Math.min(1, t / 0.3), d = 3.4 - 2.3 * k * k + Math.sin(t * 34) * 0.03;
-  const eyeY = player.pos.y + player.eye, fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-  camera.position.set(player.pos.x, eyeY, player.pos.z);
-  const shake = 0.05 * Math.max(0, 1 - t / 1.8);
-  camera.rotation.set((Math.random() - 0.5) * shake, player.yaw + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-  a.obj.rotation.set(0, player.yaw, Math.sin(t * 40) * 0.035);
-  a.pos.set(player.pos.x + fx * (d + hz), eyeY - hy, player.pos.z + fz * (d + hz));
+  const s = G.scare, a = s.a, t = (s.t += dt);
+  const smooth = (x) => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  const charge = Math.min(1, t / 0.28), fall = smooth((t - 0.28) / 0.6), loom = smooth((t - 0.7) / 0.9);
+  if (!s.hit && t >= 0.28) { s.hit = true; sfx.slam(); }
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const ground = player.pos.y;
+  G.muzzle.intensity = 0;
+  const shake = s.hit ? 0.07 * Math.max(0, 1 - (t - 0.28) / 0.8) : 0.01;
+  const bounce = Math.sin(Math.min(1, Math.max(0, (t - 0.88) / 0.25)) * Math.PI) * 0.07;
+  camera.position.set(player.pos.x - fx * fall * 0.7, ground + s.eye + (0.32 - s.eye) * fall * fall + bounce, player.pos.z - fz * fall * 0.7);
+  camera.rotation.set(s.pitch + (1.12 - s.pitch) * fall + (Math.random() - 0.5) * shake, player.yaw + (Math.random() - 0.5) * shake, -0.22 * fall + (Math.random() - 0.5) * shake);
+
+  // gun is flung up and settles pointing at the sky
+  const kick = Math.sin(Math.min(1, Math.max(0, (t - 0.28) / 0.7)) * Math.PI);
+  G.gun.position.set(s.gun.x + 0.06 * fall, s.gun.y + 0.1 * kick - 0.02 * fall, s.gun.z - 0.06 * fall);
+  G.gun.rotation.set(0.75 * kick + 0.28 * fall, 0.16 * fall, -0.5 * fall);
+
+  // the animal: rushes in low, then rears over you
+  const head = a.kind === 'bear' ? [1.3, 1.25] : [1.05, 1.35];
+  const rear = 0.1 - 0.5 * fall;                                         // head comes down at you
+  const hy = head[0] * Math.cos(rear) + head[1] * Math.sin(rear), hz = head[1] * Math.cos(rear) - head[0] * Math.sin(rear);
+  const dist = 3.6 - 2.6 * charge * charge - 0.15 * loom;                 // head distance from where you stood
+  const headY = 1.25 + 0.5 * fall - 0.25 * loom + Math.sin(t * 23) * 0.02;
+  a.obj.rotation.set(-rear, player.yaw + Math.sin(t * 19) * 0.05 * fall, Math.sin(t * 27) * 0.02);
+  const side = 0.22 * fall;                                             // left of the gun
+  a.pos.set(player.pos.x + fx * (dist - 0.7 * fall + hz) + fz * side, ground + headY - hy, player.pos.z + fz * (dist - 0.7 * fall + hz) - fx * side);
   a.obj.userData.mixer?.update(dt);
-  if (G.flash) G.flash.intensity = G.flash.userData.base * (Math.random() < 0.25 ? 0.05 : 0.35);
-  if (t > 1.9) finish(false, a.kind === 'bear' ? 'The bear got you.' : 'The tiger got you.', a.kind);
+
+  if (G.flash) {
+    G.flash.target.position.set(0, 7 * fall, -12);                        // the beam swings up with the gun
+    G.flash.intensity = G.flash.userData.base * (t > 1.7 ? 0 : (0.6 + Math.random() * 0.3) * Math.pow(1 - fall, 2) * 0.35);
+  }
+  if (t > 2.3) finish(false, a.kind === 'bear' ? 'The bear got you.' : 'The tiger got you.', a.kind);
 }
 function flicker(dt) {
   if (!G.flash) return;

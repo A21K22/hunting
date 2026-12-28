@@ -125,6 +125,14 @@ export const sfx = {
   stomp: (pos) => { tone({ freq: 75, to: 35, dur: 0.3, gain: 1.6, pos }); noise({ freq: 220, dur: 0.35, gain: 1.2, brown: true, pos }); noise({ freq: 1800, type: 'bandpass', dur: 0.14, gain: 0.25, pos }); },
   roar: (pos) => animalVoice({ f0: 85, f1: 52, dur: 1.7, gain: 0.8, formant: 600, rasp: 24, pos }),
   snarl: (pos) => animalVoice({ f0: 150, f1: 95, dur: 0.9, gain: 0.55, formant: 900, rasp: 31, pos }),
+  // being knocked onto your back
+  slam() {
+    tone({ freq: 110, to: 28, dur: 0.5, gain: 1.6 });
+    noise({ freq: 380, dur: 0.6, gain: 1.4, brown: true });
+    noise({ freq: 1400, type: 'bandpass', dur: 0.12, gain: 0.5 });
+    clack(0.22, 0.7); clack(0.4, 0.35);
+    noise({ freq: 700, type: 'bandpass', q: 1.5, dur: 0.7, gain: 0.35, delay: 0.55, attack: 0.25 }); // winded breath
+  },
   scream(kind) {
     const bear = kind === 'bear';
     animalVoice(bear ? { f0: 170, f1: 70, dur: 1.9, gain: 1.5, formant: 1500, rasp: 29 } : { f0: 420, f1: 190, dur: 1.6, gain: 1.4, formant: 3200, rasp: 43 });
