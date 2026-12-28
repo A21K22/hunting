@@ -1,5 +1,6 @@
 // Sounds are synthesised, so no audio files are needed.
-let ctx, noiseBuf, brownBuf, master, reverb, echo, ambient = null, recorded = null;
+let ctx, noiseBuf, brownBuf, master, reverb, echo, ambient = null;
+const recorded = {}; // real recordings from the sounds folder, used instead of the synthesised versions
 export function initAudio() {
   if (!ctx) {
     ctx = new AudioContext();
@@ -29,8 +30,10 @@ export function initAudio() {
       echo.connect(delay).connect(lp).connect(gain);
       gain.connect(master); gain.connect(reverb);
     }
-    fetch('sounds/sigh.mp3').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
-      .then((b) => ctx.decodeAudioData(b)).then((b) => { recorded = b; }).catch(() => {});
+    for (const name of ['sigh', 'tiger', 'bear']) {
+      fetch(`sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+        .then((b) => ctx.decodeAudioData(b)).then((b) => { recorded[name] = b; }).catch(() => {});
+    }
   }
   ctx.resume();
 }
@@ -97,6 +100,7 @@ function play(buf, { gain = 1, delay = 0, rate = 1, ...out } = {}) {
   const g = new GainNode(ctx, { gain });
   src.connect(g); route(g, out);
   src.start(ctx.currentTime + delay);
+  return src;
 }
 // A sigh made the way a voice makes one: air (and a little vocal cord) pushed through
 // three resonances of an open mouth and throat.
@@ -194,6 +198,13 @@ function animalVoice({ f0, f1, dur, gain, formant, rasp, pos, wet = 0.35 }) {
   noise({ freq: formant * 1.6, to: formant * 0.6, type: 'bandpass', q: 0.8, attack: 0.08, dur, gain: gain * 0.6, pos, wet });
 }
 
+// one animal call at a time from each, so repeats don't pile into a mush
+const calling = {};
+function call(name, opts) {
+  if (!ctx) return;
+  calling[name]?.stop();
+  calling[name] = play(recorded[name], opts);
+}
 export const sfx = {
   shot(kind) {
     if (!ctx) return;
@@ -248,10 +259,10 @@ export const sfx = {
   step: (crawl) => noise(crawl
     ? { freq: 900, type: 'bandpass', dur: 0.3, gain: 0.12, attack: 0.08 }
     : { freq: 420, dur: 0.14, gain: 0.35, brown: true, attack: 0.01 }),
-  rustle: (pos) => { for (let i = 0; i < 4; i++) noise({ freq: 2200 + Math.random() * 1200, type: 'bandpass', q: 0.6, dur: 0.22, attack: 0.05, gain: 0.5, pos, delay: i * 0.09 }); },
+  rustle: (pos) => { for (let i = 0; i < 4; i++) noise({ freq: 2200 + Math.random() * 1200, type: 'bandpass', q: 0.6, dur: 0.22, attack: 0.05, gain: 0.32, pos, delay: i * 0.09 }); },
   stomp: (pos) => { tone({ freq: 75, to: 35, dur: 0.3, gain: 1.6, pos }); noise({ freq: 220, dur: 0.35, gain: 1.2, brown: true, pos }); noise({ freq: 1800, type: 'bandpass', dur: 0.14, gain: 0.25, pos }); },
-  roar: (pos) => animalVoice({ f0: 85, f1: 52, dur: 1.7, gain: 0.8, formant: 600, rasp: 24, pos }),
-  snarl: (pos) => animalVoice({ f0: 150, f1: 95, dur: 0.9, gain: 0.55, formant: 900, rasp: 31, pos }),
+  roar: (pos) => (recorded.bear ? call('bear', { gain: 1.3, pos }) : animalVoice({ f0: 85, f1: 52, dur: 1.7, gain: 0.8, formant: 600, rasp: 24, pos })),
+  snarl: (pos) => (recorded.tiger ? call('tiger', { gain: 0.8, pos, rate: 0.92 }) : animalVoice({ f0: 150, f1: 95, dur: 0.9, gain: 0.55, formant: 900, rasp: 31, pos })),
   // being knocked onto your back
   slam() {
     tone({ freq: 110, to: 28, dur: 0.5, gain: 1.6 });
@@ -278,7 +289,7 @@ export const sfx = {
   // a breath in, then a long "haaah" out. A recording in sounds/sigh.mp3 takes over if there is one.
   sigh() {
     if (!ctx) return;
-    play(recorded || buffer('sigh', 2.6, breathe), { gain: recorded ? 0.9 : 0.75, wet: 0.06 });
+    play(recorded.sigh || buffer('sigh', 2.6, breathe), { gain: recorded.sigh ? 0.9 : 0.75, wet: 0.06 });
   },
   paper: () => noise({ freq: 3000, to: 1200, type: 'bandpass', q: 0.6, dur: 0.18, attack: 0.02, gain: 0.3 }),
   whoosh: () => noise({ freq: 300, to: 700, type: 'bandpass', q: 0.8, dur: 0.7, attack: 0.3, gain: 0.2 }),
@@ -291,6 +302,11 @@ export const sfx = {
   },
   scream(kind) {
     const bear = kind === 'bear';
+    if (recorded[kind]) { // right in your face: the recording, with a thump underneath
+      call(kind, { gain: 2, wet: 0.35 });
+      tone({ freq: 90, to: 30, dur: 0.6, gain: 1.2 });
+      return;
+    }
     animalVoice(bear ? { f0: 170, f1: 70, dur: 1.9, gain: 1.5, formant: 1500, rasp: 29 } : { f0: 420, f1: 190, dur: 1.6, gain: 1.4, formant: 3200, rasp: 43 });
     animalVoice({ f0: bear ? 80 : 130, f1: 55, dur: 1.8, gain: 1.1, formant: 700, rasp: 21 });
     noise({ freq: bear ? 1400 : 2800, to: 500, type: 'bandpass', dur: 1.3, gain: 1, wet: 0.6 });

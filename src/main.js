@@ -35,7 +35,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 19';
+const VERSION = 'Version 21';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · E sprint on/off · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -142,7 +142,7 @@ function startHunt() {
     state: 'play', world, scene: world.scene, gun, rest, flash, muzzle, flare, flareT: 0, shake: 0, fear: 0, surge: 0, animals, night,
     weapon: new Weapon(pick.gun, pick.shells), goal: { deer: 1, rabbit: 2, turkey: 3 }[pick.animal] || 2,
     kills: 0, time: 0, scope: false, recoil: 0, work: 0, msgT: 0, stepT: 0, cricketT: 1,
-    act: null, beatT: 1, fighting: false, fightT: 0, fightCooldown: 12, canFlee: false, stabT: 0, stabUsed: false,
+    act: null, beatT: 1, stabT: 0, stabUsed: false,
   });
   $('hud').classList.remove('hidden');
   say(night ? 'Something is out there. Listen.' : 'Walk quietly. Standing still helps you get close.', 4);
@@ -198,10 +198,8 @@ addEventListener('keydown', (e) => {
     }
   }
   if (e.code === 'KeyC') { if (G.night) say('Too dark to crawl out here'); else { player.crawl = !player.crawl; if (player.crawl) player.sprint = false; sfx.step(true); say(player.crawl ? 'Crawling' : 'Standing'); } }
-  // E runs away from a fight when that's on offer; otherwise it switches sprinting on and off
   if (e.code === 'KeyE' && !e.repeat) {
-    if (G.canFlee) finish(true, 'You slipped away while they fought each other.');
-    else { player.sprint = !player.sprint; if (player.sprint) player.crawl = false; say(player.sprint ? 'Sprinting' : 'Walking'); }
+    player.sprint = !player.sprint; if (player.sprint) player.crawl = false; say(player.sprint ? 'Sprinting' : 'Walking');
   }
 });
 
@@ -274,32 +272,74 @@ function shoot() {
   if (G.state === 'play' && G.weapon.empty) G.outT = 3.5;
 }
 
+function fell(a) {
+  a.kill(); G.kills++; say(`${a.kind[0].toUpperCase() + a.kind.slice(1)} down`);
+  if (G.night) { G.surge = 6; G.fear = 0; G.beatT = Math.min(G.beatT, 0.25); }
+  // at night, leave time to hear yourself breathe out before the end screen
+  if (G.kills >= G.goal) G.winT = G.night ? 6.5 : 2.3;
+}
+
 function damage(a, shell, { n, dist }) {
   let dmg;
   if (!G.night) dmg = G.weapon.kind === 'colt' || a.kind !== 'deer' ? a.s.hp : 1;
   else {
     const close = shell === 'buck' && dist < 9 && n >= 4;
-    if (a.kind === 'bear' && !a.shotOnce) { a.shotOnce = true; sfx.roar(a.pos); say('The bear did not even flinch'); return; }
+    if (a.kind === 'bear' && !a.shotOnce) { a.shotOnce = true; a.enrage(); sfx.roar(a.pos); say('The bear did not even flinch'); return; }
     if (a.kind === 'tiger') dmg = shell === 'slug' || close ? 1 : 0;
     else dmg = shell === 'slug' || close ? 1 : dist < 20 ? n / 18 : 0;
-    G.fighting = false; G.fightCooldown = 15;
   }
   a.hp -= dmg;
-  if (a.hp <= 0.001) {
-    a.kill(); G.kills++; say(`${a.kind[0].toUpperCase() + a.kind.slice(1)} down`);
-    if (G.night) { G.surge = 6; G.fear = 0; G.beatT = Math.min(G.beatT, 0.25); }
-    // at night, leave time to hear yourself breathe out before the end screen
-    if (G.kills >= G.goal) G.winT = G.night ? 6.5 : 2.3;
-  } else if (dmg > 0) { a.scared = G.night ? 2 : 8; say('Hit'); }
-  else { a.scared = 1.5; say('Too far for buckshot to stop it'); }
+  if (a.hp <= 0.001) { fell(a);
+  } else if (a.kind === 'bear' && G.night) { a.enrage(); if (dmg > 0) a.stagger = 0.7; say(dmg > 0 ? 'Hit' : 'Too far for buckshot to hurt it'); }
+  else if (dmg > 0) { a.scared = G.night ? 2 : 8; say('Hit'); }
+  else say('Too far for buckshot to hurt it');
 }
 
 function stab() {
   if (G.pick.attach !== 'bayonet' || G.stabT > 0) return;
   G.stabT = 0.5;
-  const fwd = camera.getWorldDirection(new THREE.Vector3());
-  const h = rayAnimal(camera.position, fwd);
-  if (h && h.dist < 3.2) { h.animal.scared = 2.5; (h.animal.kind === 'bear' ? sfx.roar : sfx.snarl)(h.animal.pos); say(`You drove the ${h.animal.kind} back`); G.stabUsed = true; }
+  // a forgiving swing: whatever is close and roughly where you are looking
+  const fwd = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+  let best = null, near = 4.2;
+  for (const a of G.animals) {
+    const to = a.pos.clone().sub(camera.position).setY(0), d = to.length();
+    if (!a.dead && d < near && to.normalize().dot(fwd) > 0.7) { best = a; near = d; }
+  }
+  if (!best) return;
+  G.stabUsed = true;
+  if (best.kind === 'tiger') { sfx.snarl(best.pos); fell(best); return; }
+  best.scared = 2.5; sfx.roar(best.pos); say('You drove the bear back');
+}
+
+// two points of light where the beam finds the tiger's eyes
+const eyeMap = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const g = c.getContext('2d'), r = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  r.addColorStop(0, 'rgba(240,255,200,1)'); r.addColorStop(0.3, 'rgba(190,255,110,0.8)'); r.addColorStop(1, 'rgba(120,200,40,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+})();
+function eyeshine(a) {
+  if (a.kind !== 'tiger') return;
+  if (!a.eyes) {
+    const m = new THREE.SpriteMaterial({ map: eyeMap, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    a.eyes = [new THREE.Sprite(m), new THREE.Sprite(m)];
+    a.eyes.forEach((e) => G.world.scene.add(e));
+    a.obj.traverse((o) => { if (o.name.startsWith('DEF-head')) a.head = o; });
+  }
+  const at = a.head ? a.head.getWorldPosition(new THREE.Vector3()) : a.obj.localToWorld(new THREE.Vector3(0, 1.1, 1.1));
+  const toCam = camera.position.clone().sub(at), d = toCam.length();
+  toCam.divideScalar(d);
+  const face = new THREE.Vector3(Math.sin(a.obj.rotation.y), 0, Math.cos(a.obj.rotation.y));
+  const look = camera.getWorldDirection(new THREE.Vector3());
+  const on = !a.dead && player.beam && d > 5 && d < 40 && face.dot(toCam) > 0.5 && -look.dot(toCam) > 0.9
+    && blocked(camera.position, toCam.clone().negate(), d) >= d - 1;
+  const side = new THREE.Vector3(face.z, 0, -face.x);
+  a.eyes.forEach((e, i) => {
+    e.visible = on;
+    e.position.copy(at).addScaledVector(toCam, 0.45).addScaledVector(side, i ? 0.09 : -0.09);
+    e.scale.setScalar(0.05 + d * 0.0025);
+  });
 }
 
 // the red wash that closes in during an attack
@@ -307,7 +347,7 @@ const red = document.createElement('div');
 red.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9;opacity:0';
 document.body.appendChild(red);
 function startScare(a) {
-  G.state = 'scare'; G.canFlee = false; G.scope = false;
+  G.state = 'scare'; G.scope = false;
   G.scare = { a, t: 0, stage: 0, pitch: player.pitch, eye: player.eye, gun: G.gun.position.clone() };
   stopAmbient(); sfx.scream(a.kind);
   $('hud').classList.add('hidden');
@@ -327,6 +367,23 @@ function startScare(a) {
   // hard side light on the face
   s.fill = new THREE.PointLight(0xffd2b0, 0, 5); s.fill.position.set(-0.55, 0.12, -0.2); camera.add(s.fill);
   $('fade').style.transition = 'none';
+}
+// The tiger's roar clip just holds its mouth open, so the jaw is worked by hand:
+// [seconds, how far open] - snarl, gape, snap shut, bite, and one last roar.
+const BITES = [[0, 0.1], [0.28, 0.2], [0.55, 1], [0.74, 1], [0.86, 0.1], [1.0, 0.95], [1.22, 0.25], [1.45, 1], [1.68, 0.2], [1.95, 0.6], [2.2, 1.1], [3.5, 0.85]];
+function biteRig(a) {
+  const jaw = findBone(a.obj, /jaw(?!.*end)/i), clip = a.obj.userData.actions?.attack?.getClip();
+  const track = jaw && clip?.tracks.find((k) => k.name === `${jaw.name}.quaternion`);
+  if (!track) return null;
+  const at = (time) => new THREE.Quaternion().fromArray(Array.from(track.createInterpolant().evaluate(time)));
+  return { jaw, shut: at(0), open: at(1.2) };
+}
+function bite(rig, t) {
+  let i = 1;
+  while (i < BITES.length - 1 && BITES[i][0] < t) i++;
+  const [t0, v0] = BITES[i - 1], [t1, v1] = BITES[i];
+  const k = THREE.MathUtils.smoothstep(t, t0, t1);
+  rig.jaw.quaternion.slerpQuaternions(rig.shut, rig.open, v0 + (v1 - v0) * k);
 }
 // adds fangs and darkens the inside of the mouth, which the downloaded model leaves bare
 function dressMouth(a, head, jaw) {
@@ -382,9 +439,8 @@ function updateScare(dt) {
   const smooth = (x) => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
   const RUSH = 0.18, HIT = 0.95, LUNGE = 2.15, END = 2.45;
   if (s.stage === 0) {
-    s.stage = 2; a.play(a.kind === 'tiger' && a.obj.userData.actions?.attack ? 'attack' : 'idle');
-    // skip the roar's wind-up so its jaws are opening as it reaches you
-    if (a.kind === 'tiger' && a.obj.userData.actions?.attack) a.obj.userData.actions.attack.time = 0.65;
+    s.stage = 2; a.play('idle');
+    if (a.kind === 'tiger' && s.head) { a.play('run'); s.bite = biteRig(a); } // it gallops in first
     // where its head is right now, so it charges from there
     a.obj.updateMatrixWorld(true);
     s.from = s.head ? s.head.getWorldPosition(new THREE.Vector3()) : a.pos.clone().add(new THREE.Vector3(0, 1.2, 0));
@@ -409,8 +465,11 @@ function updateScare(dt) {
     red.style.opacity = 1;
   }
 
+  const tiger = a.kind === 'tiger' && !!s.head;
   const shake = inFace ? 0.05 : t >= HIT ? 0.08 * Math.max(0.15, 1 - (t - HIT) / 0.8) : 0;
-  const jitter = () => (Math.random() - 0.5) * shake;
+  // the tiger's attack rolls smoothly; the bear's judders frame by frame
+  let wave = 0;
+  const jitter = () => (tiger ? (Math.sin(t * 23 + ++wave * 2.1) * 0.6 + Math.sin(t * 37 + wave * 4.3) * 0.4) * shake * (inFace ? 0.3 : 0.5) * smooth(t / 0.5) : (Math.random() - 0.5) * shake);
   camera.position.set(player.pos.x - fx * fall * 0.7, ground + s.eye + (0.32 - s.eye) * fall * fall, player.pos.z - fz * fall * 0.7);
   const whip = smooth(t / 0.12), level = s.pitch * (1 - whip);
   camera.rotation.set(level + (1.02 - level) * fall + jitter(), s.yaw + s.turn * whip + jitter(), -0.22 * fall + jitter());
@@ -432,16 +491,28 @@ function updateScare(dt) {
       side = 0.18 * fall * (1 - lunge);
     }
     // the tiger's muzzle hangs well below its skull, so hold its head a bit higher and further off
-    if (a.kind === 'tiger' && s.head) { up += 0.17 * (1 - fall); ahead += 0.14 * (1 - lunge); }
+    if (tiger) {
+      up += 0.17 + 0.12 * fall; ahead += 0.14 * (1 - lunge);
+      if (inFace) { // a bounding charge from a few metres out, slowing as it gets to your face
+        const charge = 1 - (1 - Math.min(1, t / 0.6)) ** 2;
+        ahead = 3.1 - 2.2 * charge - 0.1 * smooth((t - 0.6) / 0.35);
+        up = -0.55 + 0.74 * charge + Math.sin(charge * Math.PI) * 0.16;
+      }
+      if (t >= 0.3 && !s.roaring) { s.roaring = true; a.play('attack'); const roar = a.obj.userData.actions.attack; if (roar) roar.time = 1; }
+    }
     const eye = camera.position;
     const target = new THREE.Vector3(eye.x + fx * ahead + fz * side + jitter(), eye.y + up + jitter(), eye.z + fz * ahead - fx * side + jitter());
-    if (t < RUSH) target.lerpVectors(s.from, target.clone(), near);
+    if (t < RUSH && !tiger) target.lerpVectors(s.from, target.clone(), near);
     const open = inFace ? 0.35 + 0.2 * near + Math.sin(t * 46) * 0.06 : 0; // the attack clip moves its own jaw
-    a.obj.rotation.set(inFace && s.head ? -0.3 : 0, player.yaw + Math.sin(t * 31) * 0.06, Math.sin(t * 37) * 0.05);
+    if (tiger) { // rears its head up as it arrives, then thrashes it side to side
+      const wild = smooth((t - 0.5) / 0.4);
+      a.obj.rotation.set(inFace ? -0.3 * smooth((t - 0.2) / 0.4) : 0, player.yaw + Math.sin(t * 8.5) * 0.09 * wild, Math.sin(t * 6.3 + 1) * 0.11 * wild);
+    } else a.obj.rotation.set(inFace && s.head ? -0.3 : 0, player.yaw + Math.sin(t * 31) * 0.06, Math.sin(t * 37) * 0.05);
     if (s.head) {
       if (s.jaw && s.jawRest) s.jaw.quaternion.copy(s.jawRest);
       a.obj.userData.mixer?.update(dt);
       if (s.jaw) { (s.jawRest ||= new THREE.Quaternion()).copy(s.jaw.quaternion); s.jaw.rotateZ(open); }
+      if (s.bite) bite(s.bite, t);
       placeHead(a, s.head, target);
     } else {
       // stand-in models: offsets of the head from the feet
@@ -472,7 +543,7 @@ function flicker(dt) {
 
 function finish(won, text, mauledBy) {
   if (mauledBy) { $('fade').style.transition = 'none'; red.style.opacity = 0; }
-  G.state = 'over'; G.canFlee = false; stopAmbient();
+  G.state = 'over'; stopAmbient();
   if (mauledBy) { $('end').classList.add('mauled'); $('end').insertAdjacentHTML('afterbegin', marks(mauledBy)); }
   document.exitPointerLock?.();
   $('fade').style.opacity = mauledBy ? 1 : 0.7;
@@ -540,32 +611,20 @@ function update(dt) {
   if (G.night) {
     player.beam = !!G.flash && G.flash.intensity > G.flash.userData.base * 0.5;
     heartbeat(dt, look);
-    const [bear, tiger] = G.animals;
-    const apart = bear.pos.distanceTo(tiger.pos);
-    G.fightCooldown -= dt;
-    if (!G.fighting && !bear.dead && !tiger.dead && apart < 6 && G.fightCooldown < 0 && Math.min(bear.pos.distanceTo(player.pos), tiger.pos.distanceTo(player.pos)) > 8) { G.fighting = true; G.fightT = 16; }
-    if (G.fighting && (G.fightT -= dt) < 0) { G.fighting = false; G.fightCooldown = 20; bear.timer = tiger.timer = 8; bear.prey = tiger.prey = 'player'; bear.scared = 1.5; }
-    // "found them" = you are looking at the fight from within 28 m
-    G.canFlee = false;
-    if (G.fighting) {
-      const mid = bear.pos.clone().lerp(tiger.pos, 0.5).add(new THREE.Vector3(0, 1, 0)).sub(camera.position);
-      const d = mid.length();
-      G.canFlee = d < 28 && mid.normalize().dot(look) > 0.75 && blocked(camera.position, mid, d) >= d - 1;
-    }
+    player.knife = G.pick.attach === 'bayonet';
     for (const a of G.animals) {
-      const other = a === bear ? tiger : bear;
-      if (a.updateHunter(dt, player, other, G, G.world.trunks) && G.state === 'play') {
+      if (a.updateHunter(dt, player, G, G.world.trunks) && G.state === 'play') {
         return startScare(a);
       }
     }
+    G.animals.forEach((a) => eyeshine(a));
     flicker(dt);
   } else {
-    G.animals.forEach((a) => a.updatePrey(dt, player, G.world.trunks));
+    G.animals.forEach((a) => a.updatePrey(dt, player, G.world.trunks, G.animals));
     const { sun, sunDir } = G.scene.userData;
     G.scene.userData.flare.position.copy(sunDir).multiplyScalar(1000).add(camera.position);
     sun.target.position.copy(player.pos); sun.position.copy(player.pos).addScaledVector(sunDir, 80);
   }
-  $('prompt').textContent = G.canFlee ? 'They are fighting each other. Press E to run away' : '';
 
   // gun animation
   bullets.update(dt, camera);

@@ -279,6 +279,7 @@ export class Animal {
     this.target = new THREE.Vector2(x, z);
     this.timer = Math.random() * 4; this.phase = 0; this.soundT = 2 + Math.random() * 2;
     this.dead = false; this.fall = 0; this.scared = 0; this.shotOnce = false;
+    this.side = Math.random() < 0.5 ? -1 : 1;
   }
 
   spheres() {
@@ -341,7 +342,19 @@ export class Animal {
     this.pos.y = height(this.pos.x, this.pos.z) + this.fall * lift;
   }
 
-  updatePrey(dt, player, trunks) {
+  spook(flock) {
+    if (this.scared <= 0 && !(this.freeze > 0)) {
+      if (this.kind === 'deer') this.freeze = 0.7 + Math.random() * 0.6;
+      if (this.kind === 'turkey') {
+        this.veer = (Math.random() - 0.5) * 2.6;
+        this.scared = 3;
+        for (const t of flock) if (t !== this && !t.dead && t.pos.distanceTo(this.pos) < 10) t.spook(flock);
+      }
+    }
+    this.scared = Math.max(this.scared, 3);
+  }
+
+  updatePrey(dt, player, trunks, flock) {
     // the woods repeat, so an animal left far behind turns up again ahead of you
     const sx = wrapD(this.pos.x - player.pos.x) + player.pos.x - this.pos.x, sz = wrapD(this.pos.z - player.pos.z) + player.pos.z - this.pos.z;
     if (sx || sz) {
@@ -350,12 +363,23 @@ export class Animal {
     }
     if (this.dead) return this.updateDead(dt);
     const dx = this.pos.x - player.pos.x, dz = this.pos.z - player.pos.z, d = Math.hypot(dx, dz);
-    if (d < this.s.spook * (player.moving ? (player.sprint ? 1.5 : 1) : 0.45) * (player.crawl ? 0.35 : 1)) this.scared = Math.max(this.scared, 3);
+    if (d < this.s.spook * (player.moving ? (player.sprint ? 1.5 : 1) : 0.45) * (player.crawl ? 0.35 : 1)) this.spook(flock);
     this.timer -= dt;
+    if (this.freeze > 0) { // a deer stops dead and stares before it bolts
+      this.freeze -= dt;
+      const face = Math.atan2(-dx, -dz), diff = Math.atan2(Math.sin(face - this.obj.rotation.y), Math.cos(face - this.obj.rotation.y));
+      this.obj.rotation.y += diff * Math.min(1, dt * 2);
+      return this.move(dt, 0, this.pos.x, this.pos.z, trunks);
+    }
     if (this.scared > 0) {
       this.scared -= dt;
-      const tx = this.pos.x + dx / d * 10, tz = this.pos.z + dz / d * 10;
-      return this.move(dt, this.s.run, tx, tz, trunks);
+      let veer = 0;
+      if (this.kind === 'rabbit') { // zigzag
+        if ((this.zagT = (this.zagT || 0) - dt) < 0) { this.zagT = 0.3 + Math.random() * 0.25; this.side = -this.side; }
+        veer = this.side * 0.95;
+      } else if (this.kind === 'turkey') veer = this.veer || 0; // the flock bursts apart
+      const away = Math.atan2(dx, dz) + veer;
+      return this.move(dt, this.s.run, this.pos.x + Math.sin(away) * 10, this.pos.z + Math.cos(away) * 10, trunks);
     }
     if (this.timer < 0) {
       this.timer = 3 + Math.random() * 6;
@@ -375,73 +399,70 @@ export class Animal {
     return true;
   }
 
-  // The bear works round to where you are looking, and once it sees you it runs straight in.
-  bear(player, d, trunks) {
+  // The bear walks up on you. Catch it in the beam (or bring only a knife) and it charges, for good.
+  bear(dt, player, d, trunks) {
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-    const a = this.obj.rotation.y;
-    const toward = (Math.sin(a) * (player.pos.x - this.pos.x) + Math.cos(a) * (player.pos.z - this.pos.z)) / d; // 1 = facing you
     const inFront = ((this.pos.x - player.pos.x) * fx + (this.pos.z - player.pos.z) * fz) / d; // 1 = dead ahead of you
-    const noticed = d < 9 || (d < 32 && toward > 0.25 && inFront > 0.4 && this.sees(player, trunks));
-    if (!this.charging && noticed) { this.charging = true; sfx.roar(this.pos); this.soundT = 0.2; }
-    if (this.charging) return [this.s.run, player.pos.x, player.pos.z];
-    if (inFront > 0.6) return [this.s.walk, player.pos.x, player.pos.z];
-    // circle round to your front
-    return [this.s.walk * 1.4, player.pos.x + fx * 20, player.pos.z + fz * 20];
+    const lit = player.beam && d < 34 && inFront > 0.88 && this.sees(player, trunks);
+    this.litT = lit ? (this.litT || 0) + dt : Math.max(0, (this.litT || 0) - dt * 2);
+    if (!this.charging && (player.knife || this.litT > 0.25 || d < 9)) this.enrage();
+    if (this.stagger > 0) { this.stagger -= dt; return [0, player.pos.x, player.pos.z]; }
+    return [this.charging ? this.s.run : this.s.walk, player.pos.x, player.pos.z];
   }
 
-  // The tiger hates the light. It circles behind you and creeps in, then pounces.
+  enrage() {
+    if (this.charging) return;
+    this.charging = true; sfx.roar(this.pos); this.soundT = 0.2;
+  }
+
+  // The tiger stalks in from your flank. The first time the light finds it, it melts back into
+  // the forest; when it comes back the light no longer bothers it.
   tiger(dt, player, d, trunks) {
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     const rx = this.pos.x - player.pos.x, rz = this.pos.z - player.pos.z;
     const inFront = (rx * fx + rz * fz) / d;
-    // a dipping flashlight gives it its chance
-    const lit = player.beam && d < 34 && inFront > 0.88 && this.sees(player, trunks);
-    this.litT = lit ? (this.litT || 0) + dt : Math.max(0, (this.litT || 0) - dt * 2);
-    if (d < 4.5 || (d < 9 && inFront < -0.2)) return [this.s.run, player.pos.x, player.pos.z]; // pounce
-    const side = rx * -fz + rz * fx > 0 ? 1 : -1;
-    if (this.litT > 0.45) this.shy = 1.2; // a moment's grace to take the shot
-    if (this.shy > 0) {
-      this.shy -= dt;
-      return [this.s.run, this.pos.x - fz * side * 8 - fx * 3, this.pos.z + fx * side * 8 - fz * 3];
+    if (!this.spooked) {
+      const lit = player.beam && d < 34 && inFront > 0.88 && this.sees(player, trunks);
+      this.litT = lit ? (this.litT || 0) + dt : Math.max(0, (this.litT || 0) - dt * 2);
+      if (this.litT > 0.35) { this.spooked = true; this.still = 0.5; this.fleeing = true; this.fleeT = 0; this.committed = false; }
     }
-    if (inFront > -0.35) {
-      // swing wide round your side until it is behind you
-      const around = Math.atan2(rx, rz), back = Math.atan2(-fx, -fz);
-      const turn = Math.atan2(Math.sin(back - around), Math.cos(back - around));
-      const next = around + Math.sign(turn) * Math.min(Math.abs(turn), 0.6), r = Math.max(11, Math.min(d, 22));
+    if (this.still > 0) { this.still -= dt; return [0, player.pos.x, player.pos.z]; } // eyes on you
+    if (this.fleeing) {
+      this.fleeT += dt;
+      if (d > 32 || this.fleeT > 6) this.fleeing = false;
+      else return [this.s.run, this.pos.x + rx / d * 10, this.pos.z + rz / d * 10];
+    }
+    if (d < 7) {
+      if (!this.pouncing) { this.pouncing = true; sfx.snarl(this.pos); } // the only warning
+      return [this.s.run, player.pos.x, player.pos.z];
+    }
+    this.pouncing = false;
+    if (d < 11) this.committed = true;
+    const toward = Math.atan2(-rx, -rz);
+    if (!this.spooked && !this.committed && inFront > -0.2) {
+      // circle one way round to get behind you; it never changes its mind half way
+      const next = Math.atan2(rx, rz) + this.side * 0.6, r = Math.max(13, Math.min(d, 24));
       return [this.s.walk * 2.2, player.pos.x + Math.sin(next) * r, player.pos.z + Math.cos(next) * r];
     }
-    return [this.s.walk, player.pos.x, player.pos.z]; // creeping up
+    // creep in on a curve
+    const curve = toward + (d > 11 ? this.side * 0.55 : 0);
+    return [this.s.walk * (this.spooked ? 1.6 : 1), this.pos.x + Math.sin(curve) * 8, this.pos.z + Math.cos(curve) * 8];
   }
 
   // knockdown: models with an attack clip play it
   openMouth() { this.play('attack'); }
 
   // Night predators. Returns true when this animal reaches the player.
-  updateHunter(dt, player, other, night, trunks) {
+  updateHunter(dt, player, night, trunks) {
     if (this.dead) { this.updateDead(dt); return false; }
     const d = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
     this.soundT -= dt;
-    if (night.fighting && !other.dead) {
-      const dir = Math.sin(night.time * 3 + (this.kind === 'bear' ? 0 : 3));
-      this.move(dt, dir > 0 ? 1.2 : 0, other.pos.x, other.pos.z, trunks);
-      this.obj.rotation.x = Math.max(0, dir) * -0.25;
-      if (this.soundT < 0) { this.soundT = 0.6 + Math.random(); (this.kind === 'bear' ? sfx.roar : sfx.snarl)(this.pos); }
-      return false;
-    }
-    this.obj.rotation.x = 0;
-    // now and then they go looking for each other instead of you
-    this.timer -= dt;
-    if (this.timer < 0) { this.timer = 8 + Math.random() * 10; this.prey = !other.dead && Math.random() < 0.3 ? 'other' : 'player'; }
-    if (d < 7 || this.charging) this.prey = 'player';
-    const hunting = !(this.prey === 'other' && !other.dead);
-    let speed = 0, tx = other.pos.x, tz = other.pos.z;
+    let speed = 0, tx = player.pos.x, tz = player.pos.z;
     if (night.time < 8) { /* a few quiet seconds to start */ }
-    else if (this.scared > 0) {
-      this.scared -= dt; this.charging = false; this.litT = 0;
+    else if (this.scared > 0) { // driven back by the knife
+      this.scared -= dt; this.charging = false; this.pouncing = false;
       speed = this.s.run; tx = this.pos.x * 2 - player.pos.x; tz = this.pos.z * 2 - player.pos.z;
-    } else if (!hunting) speed = this.s.walk;
-    else if (this.kind === 'bear') [speed, tx, tz] = this.bear(player, d, trunks);
+    } else if (this.kind === 'bear') [speed, tx, tz] = this.bear(dt, player, d, trunks);
     else [speed, tx, tz] = this.tiger(dt, player, d, trunks);
     this.move(dt, speed, tx, tz, trunks);
     if (this.soundT < 0 && speed > 0) {
@@ -450,10 +471,10 @@ export class Animal {
         if (Math.random() < 0.12) sfx.roar(this.pos);
         this.soundT = this.charging ? 0.3 : 0.75;
       } else {
-        sfx.rustle(this.pos); // the tiger only ever makes grass noise
-        this.soundT = d < 12 ? 1.1 : 2.2;
+        sfx.rustle(this.pos); // grass is all you get
+        this.soundT = d < 12 ? 1.4 : 2.8;
       }
     }
-    return d < (this.kind === 'bear' ? 1.9 : 1.7) && night.time > 8;
+    return d < (this.kind === 'bear' ? 1.9 : 1.7) && night.time > 8 && this.scared <= 0;
   }
 }
