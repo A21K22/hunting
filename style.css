@@ -19,5 +19,5 @@ button{cursor:pointer}button:hover{background:#a89366;color:#10160f}
 #scope::before,#scope::after{content:"";position:absolute;background:#000}
 #scope::before{left:50%;top:14vh;height:72vh;width:1px}
 #scope::after{top:50%;left:calc(50% - 36vh);width:72vh;height:1px}
-#hint{position:fixed;left:0;right:0;bottom:30px;text-align:center;font-size:22px;text-shadow:0 1px 5px #000;pointer-events:none;z-index:4}
+#hint{white-space:pre-line;position:fixed;left:0;right:0;bottom:30px;text-align:center;font-size:22px;text-shadow:0 1px 5px #000;pointer-events:none;z-index:4}
 #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 1s;z-index:8}

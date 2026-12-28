@@ -12,4 +12,4 @@ Every later push to GitHub redeploys automatically.
 
 ## Controls
 Mouse look, left click shoot, WASD move, V scope, B bolt/prime, R reload,
-right click bayonet stab, E run away, Esc pause.
+C crawl (daylight), right click knife stab, E run away, Esc pause.
