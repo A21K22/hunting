@@ -1,15 +1,19 @@
 // Texture splatting: four ground materials, blended by a painted control map.
 import * as THREE from 'three';
 
-const SPAN = 260, MAP = 512;
+const MAP = 512;
 
-function noiseAt(x, z) {
-  const hash = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
+// noise that repeats every `p` cells, so the painted ground matches up across the repeat
+function noiseAt(x, z, p) {
+  const hash = (a, b) => { const i = ((a % p) + p) % p, j = ((b % p) + p) % p; const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
   const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j;
   const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
   return THREE.MathUtils.lerp(THREE.MathUtils.lerp(hash(i, j), hash(i + 1, j), u), THREE.MathUtils.lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v);
 }
-const fbm = (x, z) => noiseAt(x, z) * 0.55 + noiseAt(x * 2.3 + 17, z * 2.3 + 5) * 0.3 + noiseAt(x * 5.1 + 3, z * 5.1 + 29) * 0.15;
+const fbm = (x, z, freq, span) => {
+  const p = Math.round(span * freq), u = x * p / span, v = z * p / span;
+  return noiseAt(u, v, p) * 0.55 + noiseAt(u * 2 + 17, v * 2 + 5, p * 2) * 0.3 + noiseAt(u * 5 + 3, v * 5 + 29, p * 5) * 0.15;
+};
 
 function tile(draw) {
   const s = 512, c = document.createElement('canvas'); c.width = c.height = s;
@@ -68,14 +72,14 @@ const textures = () => ({
 });
 
 // where each material goes: needles under trees, stone round rocks and on slopes, bare dirt in patches
-function controlMap(trees, rocks, height) {
+function controlMap(trees, rocks, height, SPAN) {
   const data = new Uint8Array(MAP * MAP * 4), litter = new Float32Array(MAP * MAP), stone = new Float32Array(MAP * MAP);
   const texel = SPAN / MAP;
   const stamp = (field, x, z, radius) => {
     const cx = (x + SPAN / 2) / texel, cz = (z + SPAN / 2) / texel, r = radius / texel;
-    for (let j = Math.max(0, (cz - r) | 0); j <= Math.min(MAP - 1, cz + r); j++) for (let i = Math.max(0, (cx - r) | 0); i <= Math.min(MAP - 1, cx + r); i++) {
-      const w = 1 - Math.hypot(i - cx, j - cz) / r;
-      if (w > 0) field[j * MAP + i] = Math.min(1, field[j * MAP + i] + w * 1.8);
+    for (let j = Math.floor(cz - r); j <= cz + r; j++) for (let i = Math.floor(cx - r); i <= cx + r; i++) {
+      const w = 1 - Math.hypot(i - cx, j - cz) / r, k = ((j + MAP) % MAP) * MAP + ((i + MAP) % MAP);
+      if (w > 0) field[k] = Math.min(1, field[k] + w * 1.8);
     }
   };
   for (const [x, z, s] of trees) stamp(litter, x, z, 3.4 * s);
@@ -83,22 +87,22 @@ function controlMap(trees, rocks, height) {
   for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
     const k = j * MAP + i, x = i * texel - SPAN / 2, z = j * texel - SPAN / 2;
     const slope = Math.hypot(height(x + 1, z) - height(x - 1, z), height(x, z + 1) - height(x, z - 1)) / 2;
-    const bare = THREE.MathUtils.smoothstep(fbm(x * 0.09, z * 0.09), 0.46, 0.66);
-    const rock = Math.min(1, stone[k] * fbm(x * 0.9, z * 0.9) * 1.6 + THREE.MathUtils.smoothstep(slope, 0.13, 0.2) * bare);
-    const lit = Math.min(1 - rock, litter[k] * (0.4 + fbm(x * 0.6, z * 0.6)));
+    const bare = THREE.MathUtils.smoothstep(fbm(x, z, 0.09, SPAN), 0.46, 0.66);
+    const rock = Math.min(1, stone[k] * fbm(x, z, 0.9, SPAN) * 1.6 + THREE.MathUtils.smoothstep(slope, 0.13, 0.2) * bare);
+    const lit = Math.min(1 - rock, litter[k] * (0.4 + fbm(x, z, 0.6, SPAN)));
     const dirt = (1 - rock - lit) * bare;
     data.set([(1 - rock - lit - dirt) * 255, lit * 255, rock * 255, 255], k * 4);
   }
   const t = new THREE.DataTexture(data, MAP, MAP);
-  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
   return t;
 }
 
 let cache;
-export function groundMaterial(trees, rocks, height) {
+export function groundMaterial(trees, rocks, height, span) {
   const tex = (cache ||= textures());
   const material = new THREE.MeshStandardMaterial({ map: tex.dirt, roughness: 1 });
-  const control = controlMap(trees, rocks, height);
+  const control = controlMap(trees, rocks, height, span);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uControl: { value: control }, uGrass: { value: tex.grass }, uLitter: { value: tex.litter }, uRock: { value: tex.rock } });
     shader.vertexShader = 'varying vec2 vGround;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position.xz;');
@@ -106,11 +110,11 @@ export function groundMaterial(trees, rocks, height) {
 uniform sampler2D uControl, uGrass, uLitter, uRock;
 // two scales of the same tile, so the repeat doesn't show
 vec3 ground(sampler2D t, float size) {
-  return mix(texture2D(t, vGround / size).rgb, texture2D(t, vGround.yx / (size * 4.7) + 0.37).rgb, 0.35);
+  return mix(texture2D(t, vGround / size).rgb, texture2D(t, vGround.yx / (size * 4.0) + 0.37).rgb, 0.35);
 }
 ` + shader.fragmentShader.replace('#include <map_fragment>', `
-  vec3 w = texture2D(uControl, vGround / ${SPAN.toFixed(1)} + 0.5).rgb;
-  vec3 cGrass = ground(uGrass, 3.1), cLitter = ground(uLitter, 2.6), cRock = ground(uRock, 3.7), cDirt = ground(map, 3.4);
+  vec3 w = texture2D(uControl, vGround / ${span.toFixed(1)} + 0.5).rgb;
+  vec3 cGrass = ground(uGrass, 3.125), cLitter = ground(uLitter, 2.5), cRock = ground(uRock, 5.0), cDirt = ground(map, 3.125);
   // brighter bits of each material poke through first, which gives ragged, natural edges
   vec4 b = vec4(w, max(0.0, 1.0 - w.r - w.g - w.b));
   b *= 0.35 + sqrt(vec4(dot(cGrass, vec3(0.33)), dot(cLitter, vec3(0.33)), dot(cRock, vec3(0.33)), dot(cDirt, vec3(0.33)))) * 1.6;

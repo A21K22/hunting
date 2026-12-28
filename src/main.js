@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadModels } from './assets.js';
-import { buildWorld, height, BOUND } from './world.js';
+import { buildWorld, height, BOUND, wrapD } from './world.js';
+import { makeCamp } from './camp.js';
 import { skyLight, makeRays } from './effects.js';
 import { Bullets, groundHit } from './ballistics.js';
 import { Animal } from './animals.js';
@@ -34,7 +35,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 12';
+const VERSION = 'Version 13';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -71,93 +72,12 @@ document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('clic
 }));
 $('again').addEventListener('click', () => location.reload());
 
-/* ---------- Camp: choose gear by clicking real objects ---------- */
-function label(text, w = 0.7) {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
-  const g = c.getContext('2d');
-  g.fillStyle = '#000a'; g.fillRect(0, 0, 512, 96);
-  g.fillStyle = '#f4e9cc'; g.font = '40px Georgia'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 50);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }));
-  s.scale.set(w, w * 96 / 512, 1); return s;
-}
-
+/* ---------- Camp: choose gear by clicking real objects (see camp.js) ---------- */
 function startCamp(mode) {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(mode === 'day' ? 0x6d5138 : 0x0c0806);
-  scene.add(new THREE.HemisphereLight(0xffe8c8, 0x2a1a0c, mode === 'day' ? 1.6 : 0.7));
-  const lamp = new THREE.PointLight(0xffc27a, 7, 9); lamp.position.set(0.6, 2.2, 0.8); lamp.castShadow = true; scene.add(lamp);
-  const table = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.1, 1.7), new THREE.MeshStandardMaterial({ color: 0x6a4222, roughness: 0.7 }));
-  table.position.y = -0.05; table.receiveShadow = true; scene.add(table);
-  camera.position.set(0, 1.5, 1.55); camera.rotation.set(-0.73, 0, 0); camera.fov = 55; camera.updateProjectionMatrix();
-  G = { state: 'camp', mode, scene, items: [], pick: { shells: [] }, t: 0 };
-  step();
+  const camp = makeCamp(mode, { camera, shine, hint, name: playerName, onDone: (pick) => { G.pick = pick; startHunt(); } });
+  G = { state: 'camp', mode, scene: camp.scene, camp };
 }
-
-function addItem(obj, x, y, z, text, onClick, scale = 1) {
-  const holder = new THREE.Group();
-  obj.scale.multiplyScalar(scale); holder.add(obj); holder.position.set(x, y, z);
-  shine(obj, 1);
-  holder.updateMatrixWorld(true);
-  const b = new THREE.Box3().setFromObject(obj), size = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
-  const hit = new THREE.Mesh(new THREE.BoxGeometry(Math.max(size.x, 0.12), Math.max(size.y, 0.12), Math.max(size.z, 0.12)), new THREE.MeshBasicMaterial({ visible: false }));
-  hit.position.copy(c).sub(holder.position); holder.add(hit);
-  const tag = label(text); tag.position.set(hit.position.x, hit.position.y + size.y / 2 + 0.12, hit.position.z); holder.add(tag);
-  holder.userData = { onClick, hit, obj };
-  G.scene.add(holder); G.items.push(holder);
-  return holder;
-}
-function clearItems() { G.items.forEach((i) => G.scene.remove(i)); G.items = []; }
 function hint(t) { $('hint').textContent = t; $('hint').classList.toggle('hidden', !t); }
-
-function shellMesh(type) {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 24), new THREE.MeshStandardMaterial({ color: type === 'slug' ? 0x1f6b3a : 0xa3201c, roughness: 0.4 }));
-  const brass = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.055, 24), new THREE.MeshStandardMaterial({ color: 0xc9a045, metalness: 0.9, roughness: 0.3 }));
-  hull.position.y = 0.14; brass.position.y = 0.028; g.add(hull, brass); return g;
-}
-
-function step() {
-  clearItems();
-  const { mode, pick } = G;
-  if (mode === 'day' && !pick.animal) {
-    hint(`${playerName}, click the animal you want to hunt`);
-    for (const [kind, x, text, s] of [['deer', -0.95, 'Deer: 1', 0.3], ['rabbit', 0, 'Rabbits: 2', 1.1], ['turkey', 0.9, 'Turkeys: 3', 0.55]]) {
-      const tmp = new THREE.Scene(); const a = new Animal(kind, tmp, 0, 0);
-      a.pos.set(0, 0, 0); a.obj.rotation.y = 0.9;
-      addItem(a.obj, x, 0, -0.1, text, () => { pick.animal = kind; step(); }, s);
-    }
-  } else if (!pick.gun) {
-    hint('Click a gun to pick it up');
-    const show = mode === 'day' ? [['remington', -0.55, 'Kar98k', 1.1], ['colt', 0.75, 'Colt Single Action', 2.4]] : [['shotgun', 0, '12 gauge', 1.5]];
-    for (const [kind, x, text, s] of show) {
-      const model = makeGun(kind), gun = new THREE.Group();
-      model.position.z = -(model.userData.mid || 0); gun.add(model); gun.rotation.y = Math.PI / 2;
-      addItem(gun, x, 0.12, 0, text, () => { pick.gun = kind; sfx.prime(kind); step(); }, s);
-    }
-  } else if (mode === 'night' && !pick.attach) {
-    hint('Click what to mount on the muzzle');
-    const torch = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.45, 20).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x222428, metalness: 0.7, roughness: 0.4 }));
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.12, 20).rotateZ(-Math.PI / 2), body.material);
-    head.position.x = 0.27; torch.add(body, head);
-    const knife = new THREE.Group();
-    const bl = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.5, 4).rotateZ(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd8dee4, metalness: 0.8, roughness: 0.25 }));
-    bl.scale.z = 0.25; bl.position.x = 0.15;
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.05), new THREE.MeshStandardMaterial({ color: 0x3a2314 })); grip.position.x = -0.18;
-    knife.add(bl, grip);
-    addItem(torch, -0.55, 0.12, 0, 'Flashlight', () => { pick.attach = 'flashlight'; sfx.click(); step(); });
-    addItem(knife, 0.55, 0.12, 0, 'Bayonet', () => { pick.attach = 'bayonet'; sfx.click(); step(); });
-  } else if (mode === 'night' && pick.shells.length < 6) {
-    const load = (type) => { pick.shells.push(type); sfx.shell(); step(); };
-    hint(`Click shells to load them, in firing order (${pick.shells.length}/6)`);
-    addItem(shellMesh('buck'), -0.55, 0, 0.05, 'Buckshot', () => load('buck'), 1.4);
-    addItem(shellMesh('slug'), 0.55, 0, 0.05, 'Slug', () => load('slug'), 1.4);
-    pick.shells.forEach((t, i) => {
-      const s = shellMesh(t); s.position.set(-0.3 + i * 0.12, 0, 0.45); G.scene.add(s); G.items.push(s);
-    });
-  } else startHunt();
-}
 
 /* ---------- Hunt ---------- */
 function randomSpot(min, max) {
@@ -168,7 +88,7 @@ function randomSpot(min, max) {
 function startHunt() {
   const { mode, pick } = G;
   const night = mode === 'night';
-  clearItems(); hint('');
+  G.camp.dispose(); document.body.style.cursor = 'default'; hint('');
   const world = buildWorld(night);
   const gun = makeGun(pick.gun, pick.attach);
   const rest = pick.gun === 'colt' ? new THREE.Vector3(0.16, -0.14, -0.42) : new THREE.Vector3(0.19, -0.19, -0.46);
@@ -203,8 +123,15 @@ function startHunt() {
     animals.push(new Animal('bear', world.scene, Math.cos(a) * 34, Math.sin(a) * 34));
     animals.push(new Animal('tiger', world.scene, Math.cos(a + 2.4) * 34, Math.sin(a + 2.4) * 34));
   } else {
-    const count = { deer: 3, rabbit: 5, turkey: 6 }[pick.animal];
-    for (let i = 0; i < count; i++) spawn(pick.animal, i ? 30 : 24, i ? 60 : 30);
+    const count = { deer: 3, rabbit: 18, turkey: 16 }[pick.animal];
+    for (let i = 0; i < count; i++) {
+      if (pick.animal === 'deer') spawn('deer', i ? 30 : 24, i ? 60 : 30);
+      else if (pick.animal === 'turkey' && i % 4) { // turkeys keep in small flocks
+        const lead = animals[i - (i % 4)].pos;
+        animals.push(new Animal('turkey', world.scene, lead.x + (Math.random() - 0.5) * 6, lead.z + (Math.random() - 0.5) * 6));
+      } else spawn(pick.animal, i ? 16 : 18, i ? 85 : 22);
+    }
+    animals.forEach((a) => { a.endless = true; });
     if (pick.animal !== 'deer') animals[0].pos.set(2, height(2, -20), -20);
     else animals[0].pos.set(3, height(3, -30), -30);
   }
@@ -213,7 +140,7 @@ function startHunt() {
     state: 'play', world, scene: world.scene, gun, rest, flash, muzzle, animals, night,
     weapon: new Weapon(pick.gun, pick.shells), goal: { deer: 1, rabbit: 2, turkey: 3 }[pick.animal] || 2,
     kills: 0, time: 0, scope: false, recoil: 0, work: 0, msgT: 0, stepT: 0, cricketT: 1,
-    act: null, fighting: false, fightT: 0, fightCooldown: 12, canFlee: false, stabT: 0, stabUsed: false,
+    act: null, beatT: 1, fighting: false, fightT: 0, fightCooldown: 12, canFlee: false, stabT: 0, stabUsed: false,
   });
   $('hud').classList.remove('hidden');
   say(night ? 'Something is out there. Listen.' : 'Walk quietly. Standing still helps you get close.', 4);
@@ -230,15 +157,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 $('pause').addEventListener('click', lock);
 
-const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
-function campHit(e) {
-  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  camera.updateMatrixWorld(); ray.setFromCamera(mouse, camera);
-  const hits = ray.intersectObjects(G.items.filter((i) => i.userData.hit).map((i) => i.userData.hit), false);
-  return hits.length ? G.items.find((i) => i.userData.hit === hits[0].object) : null;
-}
 addEventListener('mousemove', (e) => {
-  if (G?.state === 'camp') { G.hover = campHit(e); document.body.style.cursor = G.hover ? 'pointer' : 'default'; }
+  if (G?.state === 'camp') document.body.style.cursor = G.camp.move(e) ? 'pointer' : 'default';
   else if (G?.state === 'play' && document.pointerLockElement) {
     const k = 0.0022 * (camera.fov / 70);
     player.yaw -= e.movementX * k;
@@ -247,7 +167,7 @@ addEventListener('mousemove', (e) => {
 });
 addEventListener('mousedown', (e) => {
   if (!G) return;
-  if (G.state === 'camp') { if (e.button === 0) { document.body.style.cursor = 'default'; campHit(e)?.userData.onClick(); } return; }
+  if (G.state === 'camp') { if (e.button === 0) { document.body.style.cursor = 'default'; G.camp.click(e); } return; }
   if (G.state !== 'play') return;
   if (!document.pointerLockElement) lock();
   if (e.button === 0) shoot();
@@ -284,7 +204,7 @@ function blocked(origin, dir, max) {
   const h = Math.hypot(dir.x, dir.z), dx = dir.x / h, dz = dir.z / h;
   let best = max;
   for (const t of G.world.trunks) {
-    const ox = t.x - origin.x, oz = t.z - origin.z, along = ox * dx + oz * dz;
+    const ox = wrapD(t.x - origin.x), oz = wrapD(t.z - origin.z), along = ox * dx + oz * dz;
     if (along < 0 || Math.abs(ox * dz - oz * dx) > t.r) continue;
     best = Math.min(best, along / h);
   }
@@ -556,10 +476,10 @@ function update(dt) {
     const v = (player.crawl ? 1.3 : G.scope ? 1.8 : 4.6) * dt / Math.hypot(f, s);
     let x = player.pos.x + (fx * f - fz * s) * v, z = player.pos.z + (fz * f + fx * s) * v;
     for (const t of G.world.trunks) {
-      const ex = x - t.x, ez = z - t.z, e = Math.hypot(ex, ez), min = t.r + 0.35;
-      if (e < min && e > 0) { x = t.x + ex / e * min; z = t.z + ez / e * min; }
+      const ex = wrapD(x - t.x), ez = wrapD(z - t.z), e = Math.hypot(ex, ez), min = t.r + 0.35;
+      if (e < min && e > 0) { x += ex / e * (min - e); z += ez / e * (min - e); }
     }
-    x = THREE.MathUtils.clamp(x, -BOUND, BOUND); z = THREE.MathUtils.clamp(z, -BOUND, BOUND);
+    if (G.night) { x = THREE.MathUtils.clamp(x, -BOUND, BOUND); z = THREE.MathUtils.clamp(z, -BOUND, BOUND); }
     player.pos.set(x, height(x, z), z);
     if ((G.stepT -= dt) < 0) { sfx.step(player.crawl); G.stepT = player.crawl ? 0.7 : 0.45; }
   }
@@ -570,8 +490,14 @@ function update(dt) {
   camera.updateMatrixWorld();
   const look = camera.getWorldDirection(new THREE.Vector3());
   setListener(camera.position, look);
+  G.world.follow(player.pos);
 
   if (G.night) {
+    player.beam = !!G.flash && G.flash.intensity > G.flash.userData.base * 0.5;
+    // your own heart, faster and louder the closer they get
+    const near = Math.min(40, ...G.animals.filter((a) => !a.dead).map((a) => a.pos.distanceTo(player.pos)));
+    const fear = THREE.MathUtils.clamp((30 - near) / 26, 0, 1);
+    if ((G.beatT -= dt) < 0) { sfx.heartbeat(0.5 + fear * 0.8); G.beatT = 1.1 - 0.65 * fear; }
     const [bear, tiger] = G.animals;
     const apart = bear.pos.distanceTo(tiger.pos);
     G.fightCooldown -= dt;
@@ -641,7 +567,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (!G || window.__hold) return;
   if (G.state === 'play') { update(dt); G.world.wind.value += dt; }
-  else if (G.state === 'camp') G.items.forEach((i) => { const t = G.hover === i ? 0.07 : 0; if (i.userData.obj) i.userData.obj.position.y += (t - i.userData.obj.position.y) * 0.2; });
+  else if (G.state === 'camp') G.camp.update(dt);
   else if (G.state === 'scare') updateScare(dt);
   draw();
 });

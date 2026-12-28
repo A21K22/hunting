@@ -67,6 +67,14 @@ const ACTIONS = {
     jolts: [0.45, 0.98, 1.44, 1.9],
     rounds: [0.6, 1.06, 1.52],
   },
+  // shown off on the gun rack: just the bolt, no cartridges
+  show: {
+    dur: 1.0,
+    lift: (t) => seg(t, 0.08, 0.22) - seg(t, 0.74, 0.86),
+    back: (t) => seg(t, 0.24, 0.42) - seg(t, 0.56, 0.72),
+    events: [[0.08, 'up'], [0.24, 'back'], [0.42, 'stop'], [0.56, 'forward'], [0.74, 'down']],
+    jolts: [],
+  },
   close: {
     dur: 0.62,
     lift: (t) => 1 - seg(t, 0.28, 0.4),

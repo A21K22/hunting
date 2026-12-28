@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getModel } from './assets.js';
-import { height, BOUND } from './world.js';
+import { height, BOUND, wrapD } from './world.js';
 import { sfx } from './audio.js';
 
 /* ---------- smooth skin: blend rounded shapes, then wrap one surface around them ---------- */
@@ -261,8 +261,8 @@ const STATS = {
   deer: { walk: 1.0, run: 7, hp: 2, spook: 22, turn: 3 },
   rabbit: { walk: 0.8, run: 4.5, hp: 1, spook: 11, turn: 6 },
   turkey: { walk: 0.7, run: 3.2, hp: 1, spook: 16, turn: 4 },
-  bear: { walk: 1.6, run: 3.4, hp: 2, turn: 2.5 },
-  tiger: { walk: 1.3, run: 4.2, hp: 1, turn: 4 },
+  bear: { walk: 1.2, run: 5.5, hp: 2, turn: 3 },
+  tiger: { walk: 1.1, run: 6, hp: 1, turn: 5 },
 };
 
 export class Animal {
@@ -301,10 +301,10 @@ export class Animal {
     const a = this.obj.rotation.y;
     let nx = this.pos.x + Math.sin(a) * speed * dt, nz = this.pos.z + Math.cos(a) * speed * dt;
     for (const t of trunks) {
-      const ex = nx - t.x, ez = nz - t.z, e = Math.hypot(ex, ez), min = t.r + 0.35;
-      if (e < min && e > 0) { nx = t.x + ex / e * min; nz = t.z + ez / e * min; }
+      const ex = wrapD(nx - t.x), ez = wrapD(nz - t.z), e = Math.hypot(ex, ez), min = t.r + 0.35;
+      if (e < min && e > 0) { nx += ex / e * (min - e); nz += ez / e * (min - e); }
     }
-    nx = THREE.MathUtils.clamp(nx, -BOUND, BOUND); nz = THREE.MathUtils.clamp(nz, -BOUND, BOUND);
+    if (!this.endless) { nx = THREE.MathUtils.clamp(nx, -BOUND, BOUND); nz = THREE.MathUtils.clamp(nz, -BOUND, BOUND); }
     this.pos.set(nx, height(nx, nz), nz);
     this.animate(dt, speed);
   }
@@ -338,22 +338,76 @@ export class Animal {
   }
 
   updatePrey(dt, player, trunks) {
+    // the woods repeat, so an animal left far behind turns up again ahead of you
+    const sx = wrapD(this.pos.x - player.pos.x) + player.pos.x - this.pos.x, sz = wrapD(this.pos.z - player.pos.z) + player.pos.z - this.pos.z;
+    if (sx || sz) {
+      this.pos.x += sx; this.pos.z += sz; this.target.x += sx; this.target.y += sz;
+      this.pos.y = height(this.pos.x, this.pos.z) + (this.dead ? this.pos.y - height(this.pos.x - sx, this.pos.z - sz) : 0);
+    }
     if (this.dead) return this.updateDead(dt);
     const dx = this.pos.x - player.pos.x, dz = this.pos.z - player.pos.z, d = Math.hypot(dx, dz);
     if (d < this.s.spook * (player.moving ? 1 : 0.45) * (player.crawl ? 0.35 : 1)) this.scared = Math.max(this.scared, 3);
     this.timer -= dt;
     if (this.scared > 0) {
       this.scared -= dt;
-      let tx = this.pos.x + dx / d * 10, tz = this.pos.z + dz / d * 10;
-      if (Math.abs(tx) > BOUND - 5 || Math.abs(tz) > BOUND - 5) { tx = -dz; tz = dx; }
+      const tx = this.pos.x + dx / d * 10, tz = this.pos.z + dz / d * 10;
       return this.move(dt, this.s.run, tx, tz, trunks);
     }
     if (this.timer < 0) {
       this.timer = 3 + Math.random() * 6;
-      this.target.set(THREE.MathUtils.clamp(this.pos.x + (Math.random() - 0.5) * 18, -70, 70), THREE.MathUtils.clamp(this.pos.z + (Math.random() - 0.5) * 18, -70, 70));
+      this.target.set(this.pos.x + (Math.random() - 0.5) * 18, this.pos.z + (Math.random() - 0.5) * 18);
       this.graze = Math.random() < 0.45;
     }
     this.move(dt, this.graze ? 0 : this.s.walk, this.target.x, this.target.y, trunks);
+  }
+
+  // is there a trunk between here and the player?
+  sees(player, trunks) {
+    const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, len = Math.hypot(dx, dz);
+    for (const t of trunks) {
+      const ox = t.x - this.pos.x, oz = t.z - this.pos.z, along = (ox * dx + oz * dz) / len;
+      if (along > 0.5 && along < len - 0.5 && Math.abs(ox * dz - oz * dx) / len < t.r) return false;
+    }
+    return true;
+  }
+
+  // The bear works round to where you are looking, and once it sees you it runs straight in.
+  bear(player, d, trunks) {
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const a = this.obj.rotation.y;
+    const toward = (Math.sin(a) * (player.pos.x - this.pos.x) + Math.cos(a) * (player.pos.z - this.pos.z)) / d; // 1 = facing you
+    const inFront = ((this.pos.x - player.pos.x) * fx + (this.pos.z - player.pos.z) * fz) / d; // 1 = dead ahead of you
+    const noticed = d < 9 || (d < 32 && toward > 0.25 && inFront > 0.4 && this.sees(player, trunks));
+    if (!this.charging && noticed) { this.charging = true; sfx.roar(this.pos); this.soundT = 0.2; }
+    if (this.charging) return [this.s.run, player.pos.x, player.pos.z];
+    if (inFront > 0.6) return [this.s.walk, player.pos.x, player.pos.z];
+    // circle round to your front
+    return [this.s.walk * 1.4, player.pos.x + fx * 20, player.pos.z + fz * 20];
+  }
+
+  // The tiger hates the light. It circles behind you and creeps in, then pounces.
+  tiger(dt, player, d, trunks) {
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const rx = this.pos.x - player.pos.x, rz = this.pos.z - player.pos.z;
+    const inFront = (rx * fx + rz * fz) / d;
+    // a dipping flashlight gives it its chance
+    const lit = player.beam && d < 34 && inFront > 0.88 && this.sees(player, trunks);
+    this.litT = lit ? (this.litT || 0) + dt : Math.max(0, (this.litT || 0) - dt * 2);
+    if (d < 4.5 || (d < 9 && inFront < -0.2)) return [this.s.run, player.pos.x, player.pos.z]; // pounce
+    const side = rx * -fz + rz * fx > 0 ? 1 : -1;
+    if (this.litT > 0.45) this.shy = 1.2; // a moment's grace to take the shot
+    if (this.shy > 0) {
+      this.shy -= dt;
+      return [this.s.run, this.pos.x - fz * side * 8 - fx * 3, this.pos.z + fx * side * 8 - fz * 3];
+    }
+    if (inFront > -0.35) {
+      // swing wide round your side until it is behind you
+      const around = Math.atan2(rx, rz), back = Math.atan2(-fx, -fz);
+      const turn = Math.atan2(Math.sin(back - around), Math.cos(back - around));
+      const next = around + Math.sign(turn) * Math.min(Math.abs(turn), 0.6), r = Math.max(11, Math.min(d, 22));
+      return [this.s.walk * 2.2, player.pos.x + Math.sin(next) * r, player.pos.z + Math.cos(next) * r];
+    }
+    return [this.s.walk, player.pos.x, player.pos.z]; // creeping up
   }
 
   // knockdown: models with an attack clip play it
@@ -372,22 +426,25 @@ export class Animal {
       return false;
     }
     this.obj.rotation.x = 0;
-    // alternate between stalking the player and stalking the other animal
+    // now and then they go looking for each other instead of you
     this.timer -= dt;
-    if (this.timer < 0) { this.timer = 8 + Math.random() * 10; this.prey = !other.dead && Math.random() < 0.45 ? 'other' : 'player'; }
-    if (d < 7) this.prey = 'player';
-    const goal = this.prey === 'other' && !other.dead ? other.pos : player.pos;
-    let speed = d < 14 ? this.s.run : this.s.walk * 1.4;
-    if (night.time < 8) speed = 0;
-    if (this.scared > 0) {
-      this.scared -= dt;
-      this.move(dt, this.s.run * 1.4, this.pos.x * 2 - player.pos.x, this.pos.z * 2 - player.pos.z, trunks);
-    } else this.move(dt, speed, goal.x, goal.z, trunks);
+    if (this.timer < 0) { this.timer = 8 + Math.random() * 10; this.prey = !other.dead && Math.random() < 0.3 ? 'other' : 'player'; }
+    if (d < 7 || this.charging) this.prey = 'player';
+    const hunting = !(this.prey === 'other' && !other.dead);
+    let speed = 0, tx = other.pos.x, tz = other.pos.z;
+    if (night.time < 8) { /* a few quiet seconds to start */ }
+    else if (this.scared > 0) {
+      this.scared -= dt; this.charging = false; this.litT = 0;
+      speed = this.s.run; tx = this.pos.x * 2 - player.pos.x; tz = this.pos.z * 2 - player.pos.z;
+    } else if (!hunting) speed = this.s.walk;
+    else if (this.kind === 'bear') [speed, tx, tz] = this.bear(player, d, trunks);
+    else [speed, tx, tz] = this.tiger(dt, player, d, trunks);
+    this.move(dt, speed, tx, tz, trunks);
     if (this.soundT < 0 && speed > 0) {
       if (this.kind === 'bear') {
         sfx.stomp(this.pos);
         if (Math.random() < 0.12) sfx.roar(this.pos);
-        this.soundT = d < 14 ? 0.45 : 0.75;
+        this.soundT = this.charging ? 0.3 : 0.75;
       } else {
         sfx.rustle(this.pos); // the tiger only ever makes grass noise
         this.soundT = d < 12 ? 1.1 : 2.2;

@@ -2,11 +2,17 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { groundMaterial } from './terrain.js';
-import { makeCrowns } from './trees.js';
+import { makeCrowns, crownMaterial } from './trees.js';
 
-export const BOUND = 90;
+export const BOUND = 90; // edge of the night forest; the daytime one never ends
+// the land repeats every SIZE metres, so everything on it has to repeat too
+export const SIZE = 200;
+export const wrapD = (d) => d - SIZE * Math.round(d / SIZE);
+const F = Math.PI * 2 / SIZE;
 export const height = (x, z) =>
-  Math.sin(x * 0.045) * Math.cos(z * 0.038) * 2.2 + Math.sin(x * 0.13 + z * 0.09) * 0.5;
+  Math.sin(x * F * 2) * Math.cos(z * F) * 2.2 + Math.sin(x * F * 4 + z * F * 3) * 0.5;
+const CHUNKS = 8, STEP = SIZE / CHUNKS;
+const chunkOf = (x, z) => Math.min(CHUNKS - 1, Math.floor((z + SIZE / 2) / STEP)) * CHUNKS + Math.min(CHUNKS - 1, Math.floor((x + SIZE / 2) / STEP));
 
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -66,7 +72,7 @@ export function buildWorld(night) {
     scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xaebbd8, size: 1.6, sizeAttenuation: false, fog: false })));
     seed = 7;
   } else {
-    scene.fog = new THREE.FogExp2(0xd8c9ae, 0.0085);
+    scene.fog = new THREE.FogExp2(0xd8c9ae, 0.0115);
     const sky = new Sky(); sky.scale.setScalar(4000);
     const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(73), THREE.MathUtils.degToRad(150));
     sky.material.uniforms.sunPosition.value.copy(sunDir);
@@ -95,14 +101,34 @@ export function buildWorld(night) {
     scene.userData.sun = sun; scene.userData.sunDir = sunDir;
   }
 
-  const groundGeo = new THREE.PlaneGeometry(260, 260, 200, 200).rotateX(-Math.PI / 2);
-  const p = groundGeo.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)));
-  groundGeo.computeVertexNormals();
-  // its material is painted last, once we know where the trees and rocks are
-  const ground = new THREE.Mesh(groundGeo);
-  ground.receiveShadow = true;
-  scene.add(ground);
+  // the forest is cut into squares; in daylight each one hops to whichever side of you it is nearest
+  const grassRoot = new THREE.Group(); scene.add(grassRoot);
+  const chunks = Array.from({ length: CHUNKS * CHUNKS }, (_, i) => {
+    const solid = new THREE.Group(), turf = new THREE.Group();
+    scene.add(solid); grassRoot.add(turf);
+    return { solid, turf, x: -SIZE / 2 + (i % CHUNKS + 0.5) * STEP, z: -SIZE / 2 + (Math.floor(i / CHUNKS) + 0.5) * STEP };
+  });
+  const split = (items) => {
+    const parts = chunks.map(() => []);
+    for (const it of items) parts[chunkOf(it[0], it[1])].push(it);
+    return parts;
+  };
+  const ground = chunks.map((c) => {
+    const geo = new THREE.PlaneGeometry(STEP, STEP, 25, 25).rotateX(-Math.PI / 2).translate(c.x, 0, c.z);
+    const p = geo.attributes.position, nrm = geo.attributes.normal, n = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      p.setY(i, height(x, z));
+      // normals from the slope itself, so no seams between squares
+      n.set(height(x - 0.5, z) - height(x + 0.5, z), 1, height(x, z - 0.5) - height(x, z + 0.5)).normalize();
+      nrm.setXYZ(i, n.x, n.y, n.z);
+    }
+    // its material is painted last, once we know where the trees and rocks are
+    const mesh = new THREE.Mesh(geo);
+    mesh.receiveShadow = true;
+    c.solid.add(mesh);
+    return mesh;
+  });
 
   // grass
   const blade = new THREE.PlaneGeometry(0.035, 0.55, 2, 6).translate(0, 0.27, 0);
@@ -121,42 +147,48 @@ export function buildWorld(night) {
       `#include <begin_vertex>
        transformed.x += sin(uTime*1.7 + instanceMatrix[3].x*0.6 + instanceMatrix[3].z*0.4) * position.y*position.y*0.3;`);
   };
-  const N = 110000;
-  const grass = new THREE.InstancedMesh(blade, grassMat, N);
   const m = new THREE.Object3D(), col = new THREE.Color();
+  const tufts = [];
   let clumpX = 0, clumpZ = 0;
-  for (let i = 0; i < N; i++) {
-    if (i % 9 === 0) { clumpX = (rnd() - 0.5) * 190; clumpZ = (rnd() - 0.5) * 190; }
-    const x = clumpX + (rnd() - 0.5) * 0.7, z = clumpZ + (rnd() - 0.5) * 0.7;
-    m.position.set(x, height(x, z), z);
-    m.rotation.set((rnd() - 0.5) * 0.4, rnd() * 6.28, (rnd() - 0.5) * 0.4);
-    m.scale.setScalar(0.5 + rnd() * 0.9);
-    m.updateMatrix(); grass.setMatrixAt(i, m.matrix);
-    grass.setColorAt(i, col.setHSL(0.19 + rnd() * 0.07, 0.42, 0.22 + rnd() * 0.12));
+  for (let i = 0; i < 120000; i++) {
+    if (i % 9 === 0) { clumpX = (rnd() - 0.5) * SIZE; clumpZ = (rnd() - 0.5) * SIZE; }
+    const x = wrapD(clumpX + (rnd() - 0.5) * 0.7), z = wrapD(clumpZ + (rnd() - 0.5) * 0.7);
+    tufts.push([x, z, (rnd() - 0.5) * 0.4, rnd() * 6.28, (rnd() - 0.5) * 0.4, 0.5 + rnd() * 0.9, rnd(), rnd()]);
   }
-  grass.receiveShadow = true;
-  scene.add(grass);
-  scene.userData.grass = grass;
+  split(tufts).forEach((list, c) => {
+    const grass = new THREE.InstancedMesh(blade, grassMat, list.length);
+    list.forEach(([x, z, rx, ry, rz, s, h, l], i) => {
+      m.position.set(x, height(x, z), z); m.rotation.set(rx, ry, rz); m.scale.setScalar(s);
+      m.updateMatrix(); grass.setMatrixAt(i, m.matrix);
+      grass.setColorAt(i, col.setHSL(0.19 + h * 0.07, 0.42, 0.22 + l * 0.12));
+    });
+    grass.receiveShadow = true;
+    chunks[c].turf.add(grass);
+  });
+  scene.userData.grass = grassRoot;
 
   // trees
   const spots = [];
-  while (spots.length < (night ? 420 : 260)) {
-    const x = (rnd() - 0.5) * 220, z = (rnd() - 0.5) * 220;
+  while (spots.length < (night ? 350 : 215)) {
+    const x = (rnd() - 0.5) * SIZE, z = (rnd() - 0.5) * SIZE;
     if (Math.hypot(x, z) > 9) spots.push([x, z, 0.7 + rnd() * 0.8]);
   }
   const bark = canvasTex(256, speckle('#4a3b2c', ['#2c2219', '#66533d', '#3a2e22'], 2600), 2);
-  const trunkI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.3, 8, 8).translate(0, 4, 0),
-    new THREE.MeshStandardMaterial({ map: bark, roughness: 1 }), spots.length);
-  spots.forEach(([x, z, s], i) => {
-    const y = height(x, z) - 0.2;
-    m.position.set(x, y, z); m.rotation.set(0, rnd() * 6, 0); m.scale.setScalar(s); m.updateMatrix();
-    trunkI.setMatrixAt(i, m.matrix);
-    trunks.push({ x, z, r: 0.25 * s });
+  const trunkGeo = new THREE.CylinderGeometry(0.1, 0.3, 8, 8).translate(0, 4, 0);
+  const trunkMat = new THREE.MeshStandardMaterial({ map: bark, roughness: 1 });
+  const needles = crownMaterial(scene.userData.sunDir);
+  split(spots).forEach((list, c) => {
+    if (!list.length) return;
+    const trunkI = new THREE.InstancedMesh(trunkGeo, trunkMat, list.length);
+    list.forEach(([x, z, s], i) => {
+      m.position.set(x, height(x, z) - 0.2, z); m.rotation.set(0, rnd() * 6, 0); m.scale.setScalar(s); m.updateMatrix();
+      trunkI.setMatrixAt(i, m.matrix);
+      trunks.push({ x, z, r: 0.25 * s });
+    });
+    trunkI.castShadow = true;
+    chunks[c].solid.add(trunkI, ...makeCrowns(list, height, needles));
   });
-  trunkI.castShadow = true;
-  const crowns = makeCrowns(spots, height, scene.userData.sunDir);
-  scene.add(trunkI, ...crowns.meshes);
-  scene.userData.foliage = crowns.material;
+  scene.userData.foliage = needles;
 
   // rocks
   const rock = new THREE.IcosahedronGeometry(1, 2);
@@ -167,17 +199,27 @@ export function buildWorld(night) {
     rp.setXYZ(i, v.x, v.y * 0.6, v.z);
   }
   rock.computeVertexNormals();
-  const rocks = new THREE.InstancedMesh(rock, new THREE.MeshStandardMaterial({ color: 0x6b6a63, roughness: 0.95, map: bark }), 90);
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6b6a63, roughness: 0.95, map: bark });
   const stones = [];
-  for (let i = 0; i < 90; i++) {
-    const x = (rnd() - 0.5) * 180, z = (rnd() - 0.5) * 180;
-    m.position.set(x, height(x, z), z); m.rotation.set(rnd(), rnd() * 6, rnd()); m.scale.setScalar(0.15 + rnd() * 0.6);
-    m.updateMatrix(); rocks.setMatrixAt(i, m.matrix);
-    stones.push([x, z, m.scale.x]);
-  }
-  rocks.castShadow = rocks.receiveShadow = true;
-  scene.add(rocks);
-  ground.material = groundMaterial(spots, stones, height);
+  for (let i = 0; i < 100; i++) stones.push([(rnd() - 0.5) * SIZE, (rnd() - 0.5) * SIZE, 0.15 + rnd() * 0.6, rnd(), rnd() * 6, rnd()]);
+  split(stones).forEach((list, c) => {
+    if (!list.length) return;
+    const rocks = new THREE.InstancedMesh(rock, stoneMat, list.length);
+    list.forEach(([x, z, s, rx, ry, rz], i) => {
+      m.position.set(x, height(x, z), z); m.rotation.set(rx, ry, rz); m.scale.setScalar(s);
+      m.updateMatrix(); rocks.setMatrixAt(i, m.matrix);
+    });
+    rocks.castShadow = rocks.receiveShadow = true;
+    chunks[c].solid.add(rocks);
+  });
+  const soil = groundMaterial(spots, stones, height, SIZE);
+  ground.forEach((g) => { g.material = soil; });
 
-  return { scene, trunks, wind };
+  const follow = night ? () => {} : (pos) => {
+    for (const c of chunks) {
+      const x = SIZE * Math.round((pos.x - c.x) / SIZE), z = SIZE * Math.round((pos.z - c.z) / SIZE);
+      c.solid.position.set(x, 0, z); c.turf.position.set(x, 0, z);
+    }
+  };
+  return { scene, trunks, wind, follow };
 }

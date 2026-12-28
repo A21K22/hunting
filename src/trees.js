@@ -92,9 +92,9 @@ function crown(seed) {
 }
 
 let cache;
-export function makeCrowns(spots, height, sunDir) {
+export function crownMaterial(sunDir) {
   cache ||= { map: branchTexture(), shapes: [crown(3), crown(91), crown(1234)] };
-  const { map, shapes } = cache;
+  const { map } = cache;
   const material = new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (s) => {
     s.uniforms.uSun = { value: sunDir ? sunDir.clone() : new THREE.Vector3() };
@@ -107,8 +107,12 @@ export function makeCrowns(spots, height, sunDir) {
         outgoingLight += diffuseColor.rgb * vec3(2.0, 1.8, 0.7) * through * step(0.1, length(uSun));
         #include <opaque_fragment>`);
   };
-  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.3 });
-  const meshes = shapes.map((g, v) => new THREE.InstancedMesh(g, material, Math.ceil((spots.length - v) / shapes.length)));
+  material.userData.depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.3 });
+  return material;
+}
+export function makeCrowns(spots, height, material) {
+  const { shapes } = cache;
+  const meshes = shapes.map((g, v) => new THREE.InstancedMesh(g, material, Math.max(0, Math.ceil((spots.length - v) / shapes.length))));
   const m = new THREE.Object3D(), col = new THREE.Color();
   spots.forEach(([x, z, s], i) => {
     const v = i % shapes.length, k = (i / shapes.length) | 0;
@@ -116,6 +120,6 @@ export function makeCrowns(spots, height, sunDir) {
     meshes[v].setMatrixAt(k, m.matrix);
     meshes[v].setColorAt(k, col.setHSL(0.24 + (i % 7) * 0.012, 0.18, 0.78 + (i % 5) * 0.05));
   });
-  meshes.forEach((mesh) => { mesh.castShadow = true; mesh.customDepthMaterial = depth; });
-  return { meshes, material };
+  meshes.forEach((mesh) => { mesh.castShadow = true; mesh.customDepthMaterial = material.userData.depth; });
+  return meshes.filter((mesh) => mesh.count);
 }

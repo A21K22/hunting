@@ -223,6 +223,30 @@ export const sfx = {
     play(knock(), { gain: 0.6, delay: 0.22 }); play(latch(), { gain: 0.25, delay: 0.4 }); // the gun hits the dirt
     noise({ freq: 700, type: 'bandpass', q: 1.5, dur: 0.7, gain: 0.35, delay: 0.55, attack: 0.25 }); // winded breath
   },
+  // two soft thumps
+  heartbeat(level) {
+    for (const [d, g] of [[0, 1], [0.17, 0.7]]) {
+      tone({ freq: 62, to: 34, dur: 0.16, attack: 0.012, gain: level * g, delay: d, wet: 0 });
+      noise({ freq: 130, dur: 0.1, gain: level * g * 0.8, brown: true, delay: d, wet: 0 });
+    }
+  },
+  // an old bulb catching: crackles and buzz in the same rhythm as the light
+  bulb(times) {
+    if (!ctx) return;
+    for (const [at, len] of times) {
+      noise({ freq: 3200, type: 'bandpass', q: 1.2, dur: 0.05, gain: 0.5, delay: at, wet: 0.2 });
+      for (const f of [120, 240, 360]) tone({ freq: f, type: 'sawtooth', dur: len, attack: 0.008, gain: 0.05, delay: at, wet: 0.15 });
+    }
+  },
+  paper: () => noise({ freq: 3000, to: 1200, type: 'bandpass', q: 0.6, dur: 0.18, attack: 0.02, gain: 0.3 }),
+  whoosh: () => noise({ freq: 300, to: 700, type: 'bandpass', q: 0.8, dur: 0.7, attack: 0.3, gain: 0.2 }),
+  // cylinder ratchet
+  spin: () => { if (ctx) play(tick(), { gain: 0.22, rate: 1.1 }); },
+  // shell dropping into a pocket: cloth, then a dull clink against the others
+  pocket() {
+    noise({ freq: 1500, to: 500, type: 'bandpass', q: 0.5, dur: 0.22, attack: 0.04, gain: 0.45, delay: 0.3 });
+    if (ctx) play(knock(), { gain: 0.2, rate: 1.6, delay: 0.46 });
+  },
   scream(kind) {
     const bear = kind === 'bear';
     animalVoice(bear ? { f0: 170, f1: 70, dur: 1.9, gain: 1.5, formant: 1500, rasp: 29 } : { f0: 420, f1: 190, dur: 1.6, gain: 1.4, formant: 3200, rasp: 43 });
