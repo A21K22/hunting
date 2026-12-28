@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { groundMaterial } from './terrain.js';
+import { makeCrowns } from './trees.js';
 
 export const BOUND = 90;
 export const height = (x, z) =>
@@ -144,46 +145,18 @@ export function buildWorld(night) {
     if (Math.hypot(x, z) > 9) spots.push([x, z, 0.7 + rnd() * 0.8]);
   }
   const bark = canvasTex(256, speckle('#4a3b2c', ['#2c2219', '#66533d', '#3a2e22'], 2600), 2);
-  const needles = canvasTex(512, (g, s) => {
-    g.lineCap = 'round';
-    const greens = ['#1d3b22', '#2b5230', '#3b673a', '#4d7a42', '#20422a'];
-    for (let b = 0; b < 46; b++) {
-      const t = b / 46, y = 24 + t * (s - 90), side = b % 2 ? 1 : -1, len = (0.1 + t * 0.38) * s * (0.8 + rnd() * 0.3);
-      const at = (u) => [s / 2 + side * len * u, y + u * u * 46 - u * 8];
-      g.strokeStyle = '#33291c'; g.lineWidth = 4; g.beginPath(); g.moveTo(...at(0));
-      for (let u = 0.1; u <= 1; u += 0.1) g.lineTo(...at(u));
-      g.stroke();
-      for (let i = 0; i < 70; i++) {
-        const [x, yy] = at(rnd());
-        g.strokeStyle = greens[(rnd() * greens.length) | 0]; g.lineWidth = 3.5;
-        g.beginPath(); g.moveTo(x, yy); g.quadraticCurveTo(x + side * 9, yy + 4, x + side * (6 + rnd() * 16), yy + (rnd() - 0.3) * 30); g.stroke();
-      }
-    }
-  });
   const trunkI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.3, 8, 8).translate(0, 4, 0),
     new THREE.MeshStandardMaterial({ map: bark, roughness: 1 }), spots.length);
-  const card = new THREE.PlaneGeometry(3.6, 3.2);
-  const LEAVES = 24;
-  const leafI = new THREE.InstancedMesh(card,
-    new THREE.MeshLambertMaterial({ map: needles, alphaTest: 0.35, alphaToCoverage: true, side: THREE.DoubleSide }), spots.length * LEAVES);
-  let n = 0;
   spots.forEach(([x, z, s], i) => {
     const y = height(x, z) - 0.2;
     m.position.set(x, y, z); m.rotation.set(0, rnd() * 6, 0); m.scale.setScalar(s); m.updateMatrix();
     trunkI.setMatrixAt(i, m.matrix);
     trunks.push({ x, z, r: 0.25 * s });
-    for (let j = 0; j < LEAVES; j++) {
-      const tier = Math.floor(j / 4);
-      m.position.set(x, y + (2.9 + tier * 1.12 + (j % 4) * 0.12) * s, z);
-      m.rotation.set((rnd() - 0.5) * 0.25, (j % 4) * Math.PI / 4 + tier * 0.55, (rnd() - 0.5) * 0.12);
-      m.scale.setScalar(s * (1.2 - tier * 0.165)); m.updateMatrix();
-      leafI.setMatrixAt(n, m.matrix);
-      leafI.setColorAt(n++, col.setHSL(0.25 + rnd() * 0.08, 0.15, 0.78 + rnd() * 0.22));
-    }
   });
-  trunkI.castShadow = leafI.castShadow = true;
-  leafI.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: needles, alphaTest: 0.35 });
-  scene.add(trunkI, leafI);
+  trunkI.castShadow = true;
+  const crowns = makeCrowns(spots, height, scene.userData.sunDir);
+  scene.add(trunkI, ...crowns.meshes);
+  scene.userData.foliage = crowns.material;
 
   // rocks
   const rock = new THREE.IcosahedronGeometry(1, 2);
