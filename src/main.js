@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadModels } from './assets.js';
 import { buildWorld, height, BOUND } from './world.js';
 import { skyLight, makeRays } from './effects.js';
+import { Bullets, groundHit } from './ballistics.js';
 import { Animal } from './animals.js';
 import { makeGun, Weapon } from './weapons.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -32,7 +33,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 10';
+const VERSION = 'Version 11';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -130,7 +131,7 @@ function step() {
     const show = mode === 'day' ? [['remington', -0.55, 'Remington 700', 1.1], ['colt', 0.75, 'Colt Single Action', 2.4]] : [['shotgun', 0, '12 gauge', 1.5]];
     for (const [kind, x, text, s] of show) {
       const gun = makeGun(kind); gun.rotation.y = Math.PI / 2;
-      addItem(gun, x, 0.12, 0, text, () => { pick.gun = kind; sfx.bolt(); step(); }, s);
+      addItem(gun, x, 0.12, 0, text, () => { pick.gun = kind; sfx.prime(kind); step(); }, s);
     }
   } else if (mode === 'night' && !pick.attach) {
     hint('Click what to mount on the muzzle');
@@ -187,6 +188,7 @@ function startHunt() {
   if (pick.attach === 'bayonet') { world.scene.fog.density = 0.035; world.scene.add(new THREE.HemisphereLight(0x52709f, 0x0a0d12, 0.35)); }
   const muzzle = new THREE.PointLight(0xffb45a, 0, 25); muzzle.position.set(0.15, -0.1, -1.2); camera.add(muzzle);
 
+  bullets = new Bullets();
   player.pos.set(0, height(0, 0), 0); player.yaw = 0; player.pitch = 0; player.crawl = false; player.eye = 1.68;
   startAmbient(night);
   renderer.toneMappingExposure = night ? 0.8 : 0.55;
@@ -256,7 +258,7 @@ addEventListener('keydown', (e) => {
   if (G?.state !== 'play' || e.repeat) return;
   const w = G.weapon;
   if (e.code === 'KeyV') G.scope = !G.scope;
-  if (e.code === 'KeyB') { const err = w.prime(); if (err) say(err); else { G.work = 0.5; sfx.bolt(); } }
+  if (e.code === 'KeyB') { const err = w.prime(); if (err) say(err); else { G.work = 0.5; sfx.prime(w.kind); } }
   if (e.code === 'KeyR') { const err = w.reload(); if (err) say(err); else { G.work = 1; sfx.reload(); say('Reloaded. Press B to chamber a round'); } }
   if (e.code === 'KeyC') { if (G.night) say('Too dark to crawl out here'); else { player.crawl = !player.crawl; sfx.step(true); say(player.crawl ? 'Crawling' : 'Standing'); } }
   if (e.code === 'KeyE' && G.canFlee) finish(true, 'You slipped away while they fought each other.');
@@ -283,29 +285,47 @@ function rayAnimal(origin, dir) {
   return best && { animal: best, dist };
 }
 
+let bullets = new Bullets();
 function shoot() {
   const r = G.weapon.fire();
   if (r.error) { sfx.click(); say(r.error); return; }
-  sfx.shot(G.weapon.kind !== 'colt');
+  sfx.shot(G.weapon.kind);
   G.recoil = 1; G.muzzle.intensity = 90;
   camera.updateMatrixWorld();
   const origin = camera.getWorldPosition(new THREE.Vector3());
   const fwd = camera.getWorldDirection(new THREE.Vector3());
 
   const hits = new Map(); // animal -> {n, dist}
-  const add = (h) => { if (h) { const e = hits.get(h.animal) || { n: 0, dist: h.dist }; e.n++; hits.set(h.animal, e); } };
+  const muzzle = camera.localToWorld(G.scope ? new THREE.Vector3(0, -0.06, -1) : new THREE.Vector3(0.14, -0.11, -1.1));
+  const dirs = [];
+  const add = (h, dir) => {
+    dirs.push({ dir, animal: h?.animal, dist: h ? h.dist : groundHit(origin, dir) });
+    if (h) { const e = hits.get(h.animal) || { n: 0, dist: h.dist }; e.n++; hits.set(h.animal, e); }
+  };
   if (r.shell === 'buck') {
     // 9 pellets: tight up close, wide far away
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
     for (let i = 0; i < 9; i++) {
       const a = i * 0.785, s = i === 8 ? 0 : 0.035 * (0.5 + Math.random() * 0.5);
-      add(rayAnimal(origin, fwd.clone().addScaledVector(right, Math.cos(a) * s).addScaledVector(up, Math.sin(a) * s).normalize()));
+      const dir = fwd.clone().addScaledVector(right, Math.cos(a) * s).addScaledVector(up, Math.sin(a) * s).normalize();
+      add(rayAnimal(origin, dir), dir);
     }
-  } else add(rayAnimal(origin, fwd));
+  } else add(rayAnimal(origin, fwd), fwd);
 
-  for (const [a, h] of hits) damage(a, r.shell, h);
+  const scene = G.scene, game = G, landed = new Set();
+  for (const { dir, animal, dist } of dirs) {
+    const to = origin.clone().addScaledVector(dir, dist ?? 200);
+    bullets.fire(scene, muzzle.clone(), to, (at) => {
+      if (dist == null) return; // off into the sky
+      bullets.puff(scene, at, animal ? 0xb9a88c : 0x8a7452, animal ? 4 : 7, animal ? 0.12 : 0.16, 0.6, animal ? 0.8 : 1.6);
+      if (landed.has(animal || 'ground')) return; // pellets land together: one sound, one result
+      landed.add(animal || 'ground');
+      sfx.impact(at, !!animal);
+      if (animal && !animal.dead && G === game) damage(animal, r.shell, hits.get(animal));
+    });
+  }
   if (!G.night) G.animals.forEach((a) => { a.scared = 6; });
-  if (G.state === 'play' && G.weapon.empty) G.outT = 2.5;
+  if (G.state === 'play' && G.weapon.empty) G.outT = 3.5;
 }
 
 function damage(a, shell, { n, dist }) {
@@ -563,6 +583,7 @@ function update(dt) {
   $('prompt').textContent = G.canFlee ? 'They are fighting each other. Press E to run away' : '';
 
   // gun animation
+  bullets.update(dt, camera);
   G.recoil = Math.max(0, G.recoil - dt * 4); G.work = Math.max(0, G.work - dt); G.stabT = Math.max(0, G.stabT - dt);
   G.muzzle.intensity = Math.max(0, G.muzzle.intensity - dt * 900);
   const gun = G.gun, w = G.weapon;
@@ -599,4 +620,4 @@ renderer.setAnimationLoop(() => {
   else if (G.state === 'scare') updateScare(dt);
   draw();
 });
-window.__game = { get G() { return G; }, player, camera, update, updateScare, startScare, render: draw };
+window.__game = { get G() { return G; }, player, camera, update, updateScare, startScare, render: draw, bullets: () => bullets };

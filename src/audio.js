@@ -75,14 +75,65 @@ function tone({ dur, gain, freq, to, type = 'sine', attack = 0.003, delay = 0, .
   o.connect(g); route(g, out);
   o.start(t); o.stop(t + dur + 0.05);
 }
-// a solid metal-on-metal knock: low thud, a little grit, two short rings
-function clack(delay, weight = 1) {
-  tone({ freq: 190, to: 90, dur: 0.09, gain: 0.5 * weight, delay });
-  noise({ freq: 1100, type: 'bandpass', q: 1.2, dur: 0.06, gain: 0.55 * weight, delay });
-  tone({ freq: 640, dur: 0.07, gain: 0.07 * weight, type: 'triangle', delay });
-  tone({ freq: 1030, dur: 0.045, gain: 0.04 * weight, type: 'triangle', delay });
+// Gun sounds are built sample by sample into short buffers, which gives a much sharper,
+// fuller sound than stacking oscillators.
+const made = {};
+function buffer(name, seconds, fn) {
+  if (!made[name]) {
+    const sr = ctx.sampleRate, buf = ctx.createBuffer(1, Math.ceil(sr * seconds), sr), d = buf.getChannelData(0);
+    fn(d, sr);
+    let peak = 0;
+    for (const v of d) peak = Math.max(peak, Math.abs(v));
+    for (let i = 0; i < d.length; i++) d[i] /= peak || 1;
+    made[name] = buf;
+  }
+  return made[name];
 }
-const slide = (delay, from, to) => noise({ freq: from, to, type: 'bandpass', q: 1.5, attack: 0.04, dur: 0.16, gain: 0.3, delay, brown: false });
+function play(buf, { gain = 1, delay = 0, rate = 1, ...out } = {}) {
+  if (!ctx) return;
+  const src = new AudioBufferSourceNode(ctx, { buffer: buf, playbackRate: rate * (0.97 + Math.random() * 0.06) });
+  const g = new GainNode(ctx, { gain });
+  src.connect(g); route(g, out);
+  src.start(ctx.currentTime + delay);
+}
+// muzzle blast: a hard spike, a saturated roar that darkens as it dies, and a sinking boom
+const blast = (name, { boom, body, bright, drive }) => buffer(name, 1.3, (d, sr) => {
+  let low = 0, deep = 0, phase = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, white = Math.random() * 2 - 1;
+    const cut = bright * Math.exp(-t * 14) + 0.03;
+    low += Math.min(1, cut) * (white - low);
+    deep += 0.012 * (white - deep);
+    phase += 2 * Math.PI * (boom * (0.4 + 1.6 * Math.exp(-t * 22))) / sr;
+    const spike = t < 0.004 ? white * (1 - t / 0.004) * 2 : 0;
+    d[i] = Math.tanh(drive * (spike + low * Math.exp(-t * body) * 1.8 + Math.sin(phase) * Math.exp(-t * 9) * 0.9)) + deep * 3 * Math.exp(-t * 3.2) * Math.min(1, t * 40);
+  }
+});
+// a struck piece of metal: a tick of noise plus a few rings that don't line up
+const metal = (name, freqs, decay, grit = 0.8) => buffer(name, 0.3, (d, sr) => {
+  let last = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, white = Math.random() * 2 - 1;
+    let v = (white - last) * grit * Math.exp(-t * 420); last = white;
+    freqs.forEach((f, k) => { v += Math.sin(2 * Math.PI * f * t + k) * Math.exp(-t * decay * (1 + k * 0.4)) / (k + 1.5); });
+    d[i] = v;
+  }
+});
+// metal sliding on metal
+const scrape = (name, seconds, from, to) => buffer(name, seconds, (d, sr) => {
+  let a = 0, b = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / d.length, f = (from + (to - from) * t) * 2 * Math.PI / sr;
+    a += f * b; b += f * (Math.random() * 2 - 1 - a - 0.35 * b);
+    d[i] = b * Math.sin(Math.PI * t) * (0.7 + 0.3 * Math.sin(i / sr * 2 * Math.PI * 90));
+  }
+});
+
+const knock = () => metal('knock', [180, 420, 1150], 55, 0.6);
+const latch = () => metal('latch', [1240, 2080, 3310], 75);
+const tick = () => metal('tick', [2400, 3900], 130, 1);
+const casing = () => metal('casing', [3150, 4730, 6890], 22, 0.3);
+const drop = (delay) => [[0, 0.2], [0.11, 0.1], [0.18, 0.05]].forEach(([d, g]) => play(casing(), { delay: delay + d, gain: g, wet: 0.25 }));
 
 function animalVoice({ f0, f1, dur, gain, formant, rasp, pos, wet = 0.35 }) {
   if (!ctx) return;
@@ -107,17 +158,46 @@ function animalVoice({ f0, f1, dur, gain, formant, rasp, pos, wet = 0.35 }) {
 }
 
 export const sfx = {
-  shot(big) {
-    const k = big ? 1 : 0.8;
-    noise({ freq: 1800, type: 'highpass', dur: 0.05, gain: 0.9 * k, far: true, wet: 0.5 });       // crack
-    noise({ freq: 3200, to: 160, dur: 0.55, gain: 1.4 * k, far: true, wet: 0.8 });                // blast
-    tone({ freq: big ? 130 : 170, to: 36, dur: 0.4, gain: 1.2 * k, wet: 0.2 });                    // thump
-    noise({ freq: 260, dur: 1.8, gain: 0.7 * k, brown: true, attack: 0.05, wet: 1 });              // rumble
+  shot(kind) {
+    if (!ctx) return;
+    const shape = {
+      remington: { boom: 78, body: 11, bright: 0.95, drive: 3.2 },
+      colt: { boom: 125, body: 19, bright: 0.8, drive: 2.6 },
+      shotgun: { boom: 52, body: 7.5, bright: 0.6, drive: 3.6 },
+    }[kind];
+    const buf = blast(kind, shape);
+    play(buf, { gain: 1.5, far: true, wet: 0.45 });
+    play(buf, { gain: 0.5, rate: 0.5, delay: 0.012, wet: 0.8 });
+    play(latch(), { gain: 0.12, delay: 0.03 });
   },
-  click: () => clack(0, 0.35),
-  bolt: () => { clack(0, 0.6); slide(0.06, 900, 500); slide(0.24, 500, 1000); clack(0.4, 1); },
-  reload: () => { clack(0, 0.8); slide(0.1, 700, 400); clack(0.45, 0.5); slide(0.55, 400, 800); clack(0.7, 1); },
-  shell: () => { clack(0, 0.45); slide(0.02, 500, 900); },
+  click: () => { if (ctx) play(tick(), { gain: 0.35 }); },
+  // working the action, which is different on every gun
+  prime(kind) {
+    if (!ctx) return;
+    if (kind === 'colt') { // hammer back: the cylinder turns, then locks
+      play(tick(), { gain: 0.35 }); play(scrape('turn', 0.09, 1500, 2200), { gain: 0.14, delay: 0.04 });
+      play(tick(), { gain: 0.45, delay: 0.14, rate: 0.85 }); play(latch(), { gain: 0.55, delay: 0.24 });
+    } else if (kind === 'shotgun') { // shuck, shuck
+      play(knock(), { gain: 0.55 }); play(scrape('pumpBack', 0.13, 900, 500), { gain: 0.6, delay: 0.02 }); play(latch(), { gain: 0.5, delay: 0.15, rate: 0.75 });
+      drop(0.55);
+      play(scrape('pumpOn', 0.11, 600, 1200), { gain: 0.55, delay: 0.27 }); play(knock(), { gain: 0.8, delay: 0.38 }); play(latch(), { gain: 0.45, delay: 0.385 });
+    } else { // bolt up, back, forward, down
+      play(latch(), { gain: 0.4 }); play(scrape('boltBack', 0.14, 1900, 1100), { gain: 0.4, delay: 0.07 });
+      play(knock(), { gain: 0.45, delay: 0.21 }); drop(0.5);
+      play(scrape('boltOn', 0.13, 1200, 2100), { gain: 0.4, delay: 0.3 }); play(latch(), { gain: 0.5, delay: 0.43 }); play(knock(), { gain: 0.6, delay: 0.5 });
+    }
+  },
+  // magazine out, fresh one in, smacked home
+  reload() {
+    if (!ctx) return;
+    play(tick(), { gain: 0.4 }); play(scrape('magOut', 0.18, 1000, 600), { gain: 0.35, delay: 0.08 }); play(knock(), { gain: 0.3, delay: 0.24 });
+    play(scrape('magIn', 0.14, 700, 1300), { gain: 0.35, delay: 0.55 }); play(knock(), { gain: 0.75, delay: 0.72 }); play(latch(), { gain: 0.6, delay: 0.74 });
+  },
+  shell: () => { if (!ctx) return; play(scrape('load', 0.12, 700, 1000), { gain: 0.35 }); play(latch(), { gain: 0.45, delay: 0.11, rate: 0.8 }); },
+  impact(pos, soft) {
+    noise({ freq: soft ? 500 : 1700, to: 200, dur: soft ? 0.16 : 0.25, gain: 1.4, pos });
+    tone({ freq: soft ? 140 : 110, to: 50, dur: 0.12, gain: 0.9, pos });
+  },
   step: (crawl) => noise(crawl
     ? { freq: 900, type: 'bandpass', dur: 0.3, gain: 0.12, attack: 0.08 }
     : { freq: 420, dur: 0.14, gain: 0.35, brown: true, attack: 0.01 }),
@@ -130,7 +210,7 @@ export const sfx = {
     tone({ freq: 110, to: 28, dur: 0.5, gain: 1.6 });
     noise({ freq: 380, dur: 0.6, gain: 1.4, brown: true });
     noise({ freq: 1400, type: 'bandpass', dur: 0.12, gain: 0.5 });
-    clack(0.22, 0.7); clack(0.4, 0.35);
+    play(knock(), { gain: 0.6, delay: 0.22 }); play(latch(), { gain: 0.25, delay: 0.4 }); // the gun hits the dirt
     noise({ freq: 700, type: 'bandpass', q: 1.5, dur: 0.7, gain: 0.35, delay: 0.55, attack: 0.25 }); // winded breath
   },
   scream(kind) {
