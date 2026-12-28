@@ -35,8 +35,8 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 14';
-document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
+const VERSION = 'Version 15';
+document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · E sprint on/off · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
 document.head.append(style);
@@ -111,7 +111,7 @@ function startHunt() {
   const muzzle = new THREE.PointLight(0xffb45a, 0, 25); muzzle.position.set(0.15, -0.1, -1.2); camera.add(muzzle);
 
   bullets = new Bullets();
-  player.pos.set(0, height(0, 0), 0); player.yaw = 0; player.pitch = 0; player.crawl = false; player.eye = 1.68;
+  player.pos.set(0, height(0, 0), 0); player.yaw = 0; player.pitch = 0; player.crawl = false; player.sprint = false; player.eye = 1.68;
   startAmbient(night);
   renderer.toneMappingExposure = night ? 0.8 : 0.55;
   camera.fov = 70; camera.updateProjectionMatrix();
@@ -195,8 +195,12 @@ addEventListener('keydown', (e) => {
       say('Reloading. Press B to close the bolt');
     }
   }
-  if (e.code === 'KeyC') { if (G.night) say('Too dark to crawl out here'); else { player.crawl = !player.crawl; sfx.step(true); say(player.crawl ? 'Crawling' : 'Standing'); } }
-  if (e.code === 'KeyE' && G.canFlee) finish(true, 'You slipped away while they fought each other.');
+  if (e.code === 'KeyC') { if (G.night) say('Too dark to crawl out here'); else { player.crawl = !player.crawl; if (player.crawl) player.sprint = false; sfx.step(true); say(player.crawl ? 'Crawling' : 'Standing'); } }
+  // E runs away from a fight when that's on offer; otherwise it switches sprinting on and off
+  if (e.code === 'KeyE' && !e.repeat) {
+    if (G.canFlee) finish(true, 'You slipped away while they fought each other.');
+    else { player.sprint = !player.sprint; if (player.sprint) player.crawl = false; say(player.sprint ? 'Sprinting' : 'Walking'); }
+  }
 });
 
 // distance along the ray to the nearest tree trunk, so trunks block shots
@@ -475,7 +479,7 @@ function update(dt) {
   const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   player.moving = !!(f || s);
   if (player.moving) {
-    const v = (player.crawl ? 1.3 : G.scope ? 1.8 : 4.6) * dt / Math.hypot(f, s);
+    const v = (player.crawl ? 1.3 : G.scope ? 1.8 : player.sprint ? 7.2 : 4.6) * dt / Math.hypot(f, s);
     let x = player.pos.x + (fx * f - fz * s) * v, z = player.pos.z + (fz * f + fx * s) * v;
     for (const t of G.world.trunks) {
       const ex = wrapD(x - t.x), ez = wrapD(z - t.z), e = Math.hypot(ex, ez), min = t.r + 0.35;
@@ -483,10 +487,10 @@ function update(dt) {
     }
     if (G.night) { x = THREE.MathUtils.clamp(x, -BOUND, BOUND); z = THREE.MathUtils.clamp(z, -BOUND, BOUND); }
     player.pos.set(x, height(x, z), z);
-    if ((G.stepT -= dt) < 0) { sfx.step(player.crawl); G.stepT = player.crawl ? 0.7 : 0.45; }
+    if ((G.stepT -= dt) < 0) { sfx.step(player.crawl); G.stepT = player.crawl ? 0.7 : player.sprint ? 0.3 : 0.45; }
   }
   player.eye += ((player.crawl ? 0.72 : 1.68) - player.eye) * Math.min(1, dt * 7);
-  const bob = player.moving ? Math.sin(G.time * (player.crawl ? 6 : 11)) * 0.025 : 0;
+  const bob = player.moving ? Math.sin(G.time * (player.crawl ? 6 : player.sprint ? 15 : 11)) * (player.sprint ? 0.04 : 0.025) : 0;
   camera.position.set(player.pos.x, player.pos.y + player.eye + bob, player.pos.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
   camera.updateMatrixWorld();

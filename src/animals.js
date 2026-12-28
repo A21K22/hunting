@@ -346,7 +346,7 @@ export class Animal {
     }
     if (this.dead) return this.updateDead(dt);
     const dx = this.pos.x - player.pos.x, dz = this.pos.z - player.pos.z, d = Math.hypot(dx, dz);
-    if (d < this.s.spook * (player.moving ? 1 : 0.45) * (player.crawl ? 0.35 : 1)) this.scared = Math.max(this.scared, 3);
+    if (d < this.s.spook * (player.moving ? (player.sprint ? 1.5 : 1) : 0.45) * (player.crawl ? 0.35 : 1)) this.scared = Math.max(this.scared, 3);
     this.timer -= dt;
     if (this.scared > 0) {
       this.scared -= dt;
