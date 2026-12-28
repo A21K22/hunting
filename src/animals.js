@@ -468,7 +468,7 @@ export class Animal {
     if (this.soundT < 0 && speed > 0) {
       if (this.kind === 'bear') {
         sfx.stomp(this.pos);
-        if (Math.random() < 0.12) sfx.roar(this.pos);
+        if (Math.random() < 0.12) (this.charging ? sfx.roar : sfx.growl)(this.pos);
         this.soundT = this.charging ? 0.3 : 0.75;
       } else {
         sfx.rustle(this.pos); // grass is all you get

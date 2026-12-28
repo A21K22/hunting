@@ -30,7 +30,7 @@ export function initAudio() {
       echo.connect(delay).connect(lp).connect(gain);
       gain.connect(master); gain.connect(reverb);
     }
-    for (const name of ['sigh', 'tiger', 'bear']) {
+    for (const name of ['sigh', 'tiger', 'bear', 'growl']) {
       fetch(`sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
         .then((b) => ctx.decodeAudioData(b)).then((b) => { recorded[name] = b; }).catch(() => {});
     }
@@ -261,7 +261,9 @@ export const sfx = {
     : { freq: 420, dur: 0.14, gain: 0.35, brown: true, attack: 0.01 }),
   rustle: (pos) => { for (let i = 0; i < 4; i++) noise({ freq: 2200 + Math.random() * 1200, type: 'bandpass', q: 0.6, dur: 0.22, attack: 0.05, gain: 0.32, pos, delay: i * 0.09 }); },
   stomp: (pos) => { tone({ freq: 75, to: 35, dur: 0.3, gain: 1.6, pos }); noise({ freq: 220, dur: 0.35, gain: 1.2, brown: true, pos }); noise({ freq: 1800, type: 'bandpass', dur: 0.14, gain: 0.25, pos }); },
-  roar: (pos) => (recorded.bear ? call('bear', { gain: 1.3, pos }) : animalVoice({ f0: 85, f1: 52, dur: 1.7, gain: 0.8, formant: 600, rasp: 24, pos })),
+  // the bear muttering to itself before it has made up its mind
+  growl: (pos) => (recorded.growl ? call('growl', { gain: 0.9, pos }) : sfx.roar(pos)),
+  roar: (pos) => (calling.growl?.stop(), recorded.bear ? call('bear', { gain: 1.3, pos }) : animalVoice({ f0: 85, f1: 52, dur: 1.7, gain: 0.8, formant: 600, rasp: 24, pos })),
   snarl: (pos) => (recorded.tiger ? call('tiger', { gain: 0.8, pos, rate: 0.92 }) : animalVoice({ f0: 150, f1: 95, dur: 0.9, gain: 0.55, formant: 900, rasp: 31, pos })),
   // being knocked onto your back
   slam() {
