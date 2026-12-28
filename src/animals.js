@@ -317,10 +317,20 @@ export class Animal {
     if (this.kind === 'rabbit' && speed) this.pos.y += Math.abs(Math.sin(this.phase)) * 0.18;
   }
 
-  kill() { this.dead = true; this.obj.userData.mixer?.stopAllAction(); }
+  kill() {
+    this.dead = true;
+    const death = this.obj.userData.actions?.death;
+    if (!death) { this.obj.userData.mixer?.stopAllAction(); return; }
+    this.current?.fadeOut(0.2);
+    death.reset().setLoop(THREE.LoopOnce, 1).fadeIn(0.2).play();
+    death.clampWhenFinished = true;
+    this.current = death;
+  }
 
   // No blood: the animal simply tips over and lies still.
   updateDead(dt) {
+    // downloaded models with a death animation play it instead
+    if (this.obj.userData.actions?.death) { this.obj.userData.mixer.update(dt); return; }
     this.fall = Math.min(1, this.fall + dt * 2);
     this.obj.rotation.z = this.fall * this.fall * Math.PI / 2;
     const lift = { bear: 0.55, tiger: 0.35, deer: 0.27, turkey: 0.23, rabbit: 0.1 }[this.kind];

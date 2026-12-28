@@ -22,7 +22,7 @@ export async function loadModels() {
     try {
       const gltf = await loader.loadAsync(`models/${key}.glb`);
       await restoreColours(gltf);
-      gltf.animations.forEach(keepInPlace);
+      gltf.animations.filter((c) => !/death/i.test(c.name)).forEach(keepInPlace); // a fall has to move the body
       cache[key] = gltf;
     } catch { /* use stand-in */ }
   }));
@@ -116,6 +116,7 @@ export function getModel(key) {
       walk: act(pick(/^walk$/i, /walk/i)),
       run: act(pick(/^run$/i, /gallop|hop|^trot$/i, /^(?!attack).*run/i)),
       attack: act(pick(/attack.*angry.*high/i, /attack|bite|fight/i)),
+      death: act([/^death_stand_r\d+$/i, /^(death|die|dying)(?!.*(pose|lying|sitting))/i].map((re) => clips.find((c) => re.test(c.name))).find(Boolean)),
     };
   }
   return out;
