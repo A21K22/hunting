@@ -5,6 +5,7 @@ import { skyLight, makeRays } from './effects.js';
 import { Bullets, groundHit } from './ballistics.js';
 import { Animal } from './animals.js';
 import { makeGun, Weapon } from './weapons.js';
+import { startRifle, playRifle } from './rifle.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { initAudio, setListener, sfx, startAmbient, stopAmbient, pauseAudio, resumeAudio } from './audio.js';
 
@@ -33,8 +34,8 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 11';
-document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p>`);
+const VERSION = 'Version 12';
+document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
 document.head.append(style);
@@ -128,9 +129,10 @@ function step() {
     }
   } else if (!pick.gun) {
     hint('Click a gun to pick it up');
-    const show = mode === 'day' ? [['remington', -0.55, 'Remington 700', 1.1], ['colt', 0.75, 'Colt Single Action', 2.4]] : [['shotgun', 0, '12 gauge', 1.5]];
+    const show = mode === 'day' ? [['remington', -0.55, 'Kar98k', 1.1], ['colt', 0.75, 'Colt Single Action', 2.4]] : [['shotgun', 0, '12 gauge', 1.5]];
     for (const [kind, x, text, s] of show) {
-      const gun = makeGun(kind); gun.rotation.y = Math.PI / 2;
+      const model = makeGun(kind), gun = new THREE.Group();
+      model.position.z = -(model.userData.mid || 0); gun.add(model); gun.rotation.y = Math.PI / 2;
       addItem(gun, x, 0.12, 0, text, () => { pick.gun = kind; sfx.prime(kind); step(); }, s);
     }
   } else if (mode === 'night' && !pick.attach) {
@@ -211,7 +213,7 @@ function startHunt() {
     state: 'play', world, scene: world.scene, gun, rest, flash, muzzle, animals, night,
     weapon: new Weapon(pick.gun, pick.shells), goal: { deer: 1, rabbit: 2, turkey: 3 }[pick.animal] || 2,
     kills: 0, time: 0, scope: false, recoil: 0, work: 0, msgT: 0, stepT: 0, cricketT: 1,
-    fighting: false, fightT: 0, fightCooldown: 12, canFlee: false, stabT: 0, stabUsed: false,
+    act: null, fighting: false, fightT: 0, fightCooldown: 12, canFlee: false, stabT: 0, stabUsed: false,
   });
   $('hud').classList.remove('hidden');
   say(night ? 'Something is out there. Listen.' : 'Walk quietly. Standing still helps you get close.', 4);
@@ -258,8 +260,21 @@ addEventListener('keydown', (e) => {
   if (G?.state !== 'play' || e.repeat) return;
   const w = G.weapon;
   if (e.code === 'KeyV') G.scope = !G.scope;
-  if (e.code === 'KeyB') { const err = w.prime(); if (err) say(err); else { G.work = 0.5; sfx.prime(w.kind); } }
-  if (e.code === 'KeyR') { const err = w.reload(); if (err) say(err); else { G.work = 1; sfx.reload(); say('Reloaded. Press B to chamber a round'); } }
+  const rig = G.gun.userData.rifle;
+  if (e.code === 'KeyB' && !G.act) {
+    const err = w.prime();
+    if (err) say(err);
+    else if (rig) G.act = startRifle(rig, rig.open ? 'close' : 'cycle');
+    else { G.work = 0.5; sfx.prime(w.kind); }
+  }
+  if (e.code === 'KeyR' && !G.act) {
+    const err = w.reload();
+    if (err) say(err);
+    else {
+      if (rig) G.act = startRifle(rig, 'reload'); else { G.work = 1; sfx.reload(); }
+      say('Reloading. Press B to close the bolt');
+    }
+  }
   if (e.code === 'KeyC') { if (G.night) say('Too dark to crawl out here'); else { player.crawl = !player.crawl; sfx.step(true); say(player.crawl ? 'Crawling' : 'Standing'); } }
   if (e.code === 'KeyE' && G.canFlee) finish(true, 'You slipped away while they fought each other.');
 });
@@ -287,6 +302,7 @@ function rayAnimal(origin, dir) {
 
 let bullets = new Bullets();
 function shoot() {
+  if (G.act) return; // hands are busy with the bolt
   const r = G.weapon.fire();
   if (r.error) { sfx.click(); say(r.error); return; }
   sfx.shot(G.weapon.kind);
@@ -296,7 +312,8 @@ function shoot() {
   const fwd = camera.getWorldDirection(new THREE.Vector3());
 
   const hits = new Map(); // animal -> {n, dist}
-  const muzzle = camera.localToWorld(G.scope ? new THREE.Vector3(0, -0.06, -1) : new THREE.Vector3(0.14, -0.11, -1.1));
+  const tip = G.gun.userData.muzzle;
+  const muzzle = camera.localToWorld(G.scope ? new THREE.Vector3(0, -0.06, -1) : tip ? tip.clone().add(G.rest) : new THREE.Vector3(0.14, -0.11, -1.1));
   const dirs = [];
   const add = (h, dir) => {
     dirs.push({ dir, animal: h?.animal, dist: h ? h.dist : groundHit(origin, dir) });
@@ -595,10 +612,18 @@ function update(dt) {
   if (ham) ham.rotation.x = w.ready ? 0.7 : 0;
   if (cyl) cyl.rotation.z = -(6 - w.mag + (w.ready ? 0 : -1)) * Math.PI / 3;
 
-  const scoped = G.scope && w.kind === 'remington';
-  const fov = G.scope ? (scoped ? 16 : 45) : 70;
+  if (G.act) {
+    // lower the scope so you can watch the bolt work
+    const p = playRifle(gun.userData.rifle, G.act, dt, sfx.bolt);
+    gun.position.x += p.x; gun.position.y += p.y; gun.position.z += p.z;
+    gun.rotation.x += p.pitch; gun.rotation.y += p.yaw; gun.rotation.z += p.roll;
+    if (G.act.t >= G.act.dur) G.act = null;
+  }
+  const rifle = w.kind === 'remington';
+  const scoped = G.scope && rifle && !G.act;
+  const fov = scoped ? 16 : G.scope && !rifle ? 45 : 70;
   camera.fov += (fov - camera.fov) * Math.min(1, dt * 12); camera.updateProjectionMatrix();
-  if (G.scope && !scoped) gun.position.set(0, w.kind === 'colt' ? -0.075 : -0.08, G.rest.z + G.recoil * 0.1);
+  if (G.scope && !rifle) gun.position.set(0, w.kind === 'colt' ? -0.075 : -0.08, G.rest.z + G.recoil * 0.1);
   gun.visible = !scoped;
   $('scope').classList.toggle('hidden', !scoped);
   $('crosshair').classList.toggle('hidden', scoped);

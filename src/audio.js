@@ -187,6 +187,16 @@ export const sfx = {
       play(scrape('boltOn', 0.13, 1200, 2100), { gain: 0.4, delay: 0.3 }); play(latch(), { gain: 0.5, delay: 0.43 }); play(knock(), { gain: 0.6, delay: 0.5 });
     }
   },
+  // one stage of the rifle bolt, timed to the animation
+  bolt(stage) {
+    if (!ctx) return;
+    if (stage === 'up') { play(tick(), { gain: 0.3 }); play(latch(), { gain: 0.4, delay: 0.1 }); }
+    else if (stage === 'back') play(scrape('boltBack', 0.14, 1900, 1100), { gain: 0.45, delay: 0.02 });
+    else if (stage === 'stop') { play(knock(), { gain: 0.5 }); play(latch(), { gain: 0.2 }); drop(0.38); }
+    else if (stage === 'forward') { play(scrape('boltOn', 0.14, 1200, 2100), { gain: 0.45 }); play(latch(), { gain: 0.4, delay: 0.14 }); }
+    else if (stage === 'down') { play(latch(), { gain: 0.35, delay: 0.06 }); play(knock(), { gain: 0.6, delay: 0.11 }); }
+    else if (stage === 'round') { play(scrape('load', 0.12, 700, 1000), { gain: 0.3 }); play(latch(), { gain: 0.45, delay: 0.04, rate: 0.8 }); play(knock(), { gain: 0.25, delay: 0.05 }); }
+  },
   // magazine out, fresh one in, smacked home
   reload() {
     if (!ctx) return;

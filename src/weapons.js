@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getModel } from './assets.js';
+import { rigRifle } from './rifle.js';
 
 const steel = new THREE.MeshStandardMaterial({ color: 0x45494f, metalness: 0.9, roughness: 0.3 });
 const black = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.45, roughness: 0.48 });
@@ -112,7 +113,10 @@ const BUILD = {
 export function makeGun(kind, attach) {
   const g = new THREE.Group();
   const model = getModel(kind);
-  if (model) { model.rotation.y = Math.PI; g.add(model); } else BUILD[kind](g);
+  if (model) {
+    model.rotation.y = Math.PI; g.add(model);
+    if (kind === 'remington') g.userData.rifle = rigRifle(g, model);
+  } else BUILD[kind](g);
   if (attach === 'bayonet') {
     const blade = part(g, new THREE.ConeGeometry(0.018, 0.3, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd0d6dc, metalness: 1, roughness: 0.18 }), 0, -0.002, -0.72);
     blade.scale.x = 0.35;
@@ -152,7 +156,7 @@ export class Weapon {
     this.spare--; this.mag = 3; this.ready = false; return null;
   }
   label() {
-    if (this.kind === 'remington') return `Remington 700\n${'▮'.repeat(this.mag)}${'▯'.repeat(3 - this.mag)}  mags left: ${this.spare}`;
+    if (this.kind === 'remington') return `Kar98k\n${'▮'.repeat(this.mag)}${'▯'.repeat(3 - this.mag)}  mags left: ${this.spare}`;
     if (this.kind === 'colt') return `Colt Single Action\n${'●'.repeat(this.mag)}${'○'.repeat(6 - this.mag)}`;
     return `12 gauge\n${this.shells.slice(this.shells.length - this.mag).map((s) => s === 'slug' ? 'SLUG' : 'BUCK').join(' ') || 'empty'}`;
   }
