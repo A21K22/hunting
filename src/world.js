@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
+import { groundMaterial } from './terrain.js';
 
 export const BOUND = 90;
 export const height = (x, z) =>
@@ -73,7 +74,8 @@ export function buildWorld(night) {
     sky.material.uniforms.mieCoefficient.value = 0.002;
     sky.material.uniforms.mieDirectionalG.value = 0.85;
     scene.add(sky);
-    scene.add(new THREE.HemisphereLight(0xbdd6ff, 0x5a4526, 0.85));
+    scene.userData.sky = sky;
+    scene.add(new THREE.HemisphereLight(0xbdd6ff, 0x5a4526, 0.3));
     const sun = new THREE.DirectionalLight(0xffcf8a, 4);
     sun.position.copy(sunDir).multiplyScalar(80);
     sun.castShadow = true;
@@ -84,7 +86,7 @@ export function buildWorld(night) {
     sun.shadow.radius = 4;
     const flare = new Lensflare();
     flare.addElement(new LensflareElement(glow('255,214,150'), 260, 0));
-    for (const [size, at, c] of [[70, 0.3, '255,190,120'], [150, 0.55, '160,220,255'], [60, 0.75, '255,230,180'], [260, 1, '190,160,255']]) flare.addElement(new LensflareElement(glow(c, true), size, at));
+    for (const [size, at, c] of [[70, 0.3, '255,190,120'], [90, 0.55, '160,220,255'], [60, 0.75, '255,230,180'], [130, 1, '190,160,255']]) flare.addElement(new LensflareElement(glow(c, true), size, at));
     flare.position.copy(sunDir).multiplyScalar(1000);
     scene.add(flare);
     scene.userData.flare = flare;
@@ -96,21 +98,8 @@ export function buildWorld(night) {
   const p = groundGeo.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)));
   groundGeo.computeVertexNormals();
-  const soil = canvasTex(1024, (g, s) => {
-    g.fillStyle = '#4c5230'; g.fillRect(0, 0, s, s);
-    const tones = ['66,82,36', '92,102,48', '112,96,58', '52,58,30', '84,92,44'];
-    for (let i = 0; i < 2600; i++) {
-      const x = rnd() * s, y = rnd() * s, r = 8 + rnd() * 46, c = tones[(rnd() * tones.length) | 0];
-      for (const dx of [-s, 0, s]) for (const dy of [-s, 0, s]) if (x + dx > -r && x + dx < s + r && y + dy > -r && y + dy < s + r) dab(g, x + dx, y + dy, r, c, 0.45);
-    }
-    g.lineCap = 'round'; g.lineWidth = 1.5;
-    for (let i = 0; i < 5000; i++) {
-      const x = rnd() * s, y = rnd() * s;
-      g.strokeStyle = rnd() < 0.5 ? 'rgba(150,150,80,.22)' : 'rgba(38,48,20,.25)';
-      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + (rnd() - 0.5) * 10, y - 7, x + (rnd() - 0.5) * 18, y - 8 - rnd() * 12); g.stroke();
-    }
-  }, 30);
-  const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ map: soil, roughness: 1 }));
+  // its material is painted last, once we know where the trees and rocks are
+  const ground = new THREE.Mesh(groundGeo);
   ground.receiveShadow = true;
   scene.add(ground);
 
@@ -146,6 +135,7 @@ export function buildWorld(night) {
   }
   grass.receiveShadow = true;
   scene.add(grass);
+  scene.userData.grass = grass;
 
   // trees
   const spots = [];
@@ -205,13 +195,16 @@ export function buildWorld(night) {
   }
   rock.computeVertexNormals();
   const rocks = new THREE.InstancedMesh(rock, new THREE.MeshStandardMaterial({ color: 0x6b6a63, roughness: 0.95, map: bark }), 90);
+  const stones = [];
   for (let i = 0; i < 90; i++) {
     const x = (rnd() - 0.5) * 180, z = (rnd() - 0.5) * 180;
     m.position.set(x, height(x, z), z); m.rotation.set(rnd(), rnd() * 6, rnd()); m.scale.setScalar(0.15 + rnd() * 0.6);
     m.updateMatrix(); rocks.setMatrixAt(i, m.matrix);
+    stones.push([x, z, m.scale.x]);
   }
   rocks.castShadow = rocks.receiveShadow = true;
   scene.add(rocks);
+  ground.material = groundMaterial(spots, stones, height);
 
   return { scene, trunks, wind };
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadModels } from './assets.js';
 import { buildWorld, height, BOUND } from './world.js';
+import { skyLight, makeRays } from './effects.js';
 import { Animal } from './animals.js';
 import { makeGun, Weapon } from './weapons.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -21,12 +22,17 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 
 // reflections so gun metal doesn't render flat black
 const envMap = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-function shine(root, amount) {
-  root.traverse((o) => { if (o.material?.metalness > 0.3) { o.material.envMap = envMap; o.material.envMapIntensity = amount; o.material.needsUpdate = true; } });
+const rays = makeRays(renderer);
+function draw() {
+  renderer.render(G.scene, camera);
+  if (G.world && G.scene === G.world.scene && !G.night) rays(G.scene, camera);
+}
+function shine(root, amount, map = envMap) {
+  root.traverse((o) => { if (o.material?.metalness > 0.3) { o.material.envMap = map; o.material.envMapIntensity = amount; o.material.needsUpdate = true; } });
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 8';
+const VERSION = 'Version 9';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -164,7 +170,7 @@ function startHunt() {
   const gun = makeGun(pick.gun, pick.attach);
   const rest = pick.gun === 'colt' ? new THREE.Vector3(0.16, -0.14, -0.42) : new THREE.Vector3(0.19, -0.19, -0.46);
   gun.position.copy(rest);
-  shine(gun, night ? 0.04 : 0.7);
+  shine(gun, night ? 0.04 : 0.9, night ? envMap : skyLight(renderer, world.scene));
   camera.add(gun); world.scene.add(camera);
   gun.traverse((o) => { o.frustumCulled = false; });
 
@@ -591,6 +597,6 @@ renderer.setAnimationLoop(() => {
   if (G.state === 'play') { update(dt); G.world.wind.value += dt; }
   else if (G.state === 'camp') G.items.forEach((i) => { const t = G.hover === i ? 0.07 : 0; if (i.userData.obj) i.userData.obj.position.y += (t - i.userData.obj.position.y) * 0.2; });
   else if (G.state === 'scare') updateScare(dt);
-  renderer.render(G.scene, camera);
+  draw();
 });
-window.__game = { get G() { return G; }, player, camera, update, updateScare, startScare, render: () => renderer.render(G.scene, camera) };
+window.__game = { get G() { return G; }, player, camera, update, updateScare, startScare, render: draw };
