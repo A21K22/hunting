@@ -126,7 +126,34 @@ export function makeGun(kind, attach) {
     part(g, tube(0.028, 0.03), black, 0, -0.034, -0.63);
     part(g, new THREE.CircleGeometry(0.022, 20), new THREE.MeshBasicMaterial({ color: 0xfff3cc }), 0, -0.034, -0.647).rotation.y = Math.PI;
   }
+  // where the flash and the shot come out of the stand-ins
+  if (!g.userData.muzzle && kind === 'shotgun') g.userData.muzzle = new THREE.Vector3(0, 0.032, -0.7);
+  if (!g.userData.muzzle && kind === 'colt') g.userData.muzzle = new THREE.Vector3(0, 0.038, -0.25);
   return g;
+}
+
+// the burst of burning gas you only really see in the dark: a ragged star with a hot centre
+export function muzzleFlare() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.translate(128, 128);
+  const glow = (r, inner, outer) => {
+    const s = g.createRadialGradient(0, 0, 0, 0, 0, r); s.addColorStop(0, inner); s.addColorStop(1, outer);
+    g.fillStyle = s; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+  };
+  glow(120, 'rgba(255,150,50,0.55)', 'rgba(255,80,0,0)');
+  for (let i = 0; i < 11; i++) {
+    g.save(); g.rotate(i * 0.571 + (i % 3) * 0.13);
+    const len = 70 + ((i * 47) % 55), s = g.createLinearGradient(0, 0, len, 0);
+    s.addColorStop(0, 'rgba(255,240,190,1)'); s.addColorStop(1, 'rgba(255,110,10,0)');
+    g.fillStyle = s; g.beginPath(); g.moveTo(0, -13); g.lineTo(len, 0); g.lineTo(0, 13); g.fill();
+    g.restore();
+  }
+  glow(46, 'rgba(255,255,235,1)', 'rgba(255,200,90,0)');
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false, fog: false }));
+  sprite.visible = false; sprite.renderOrder = 5;
+  return sprite;
 }
 
 export class Weapon {

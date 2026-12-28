@@ -5,7 +5,7 @@ import { makeCamp } from './camp.js';
 import { skyLight, makeRays } from './effects.js';
 import { Bullets, groundHit } from './ballistics.js';
 import { Animal } from './animals.js';
-import { makeGun, Weapon } from './weapons.js';
+import { makeGun, muzzleFlare, Weapon } from './weapons.js';
 import { startRifle, playRifle } from './rifle.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { initAudio, setListener, sfx, startAmbient, stopAmbient, pauseAudio, resumeAudio } from './audio.js';
@@ -35,7 +35,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 15';
+const VERSION = 'Version 16';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · E sprint on/off · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -93,6 +93,8 @@ function startHunt() {
   const gun = makeGun(pick.gun, pick.attach);
   const rest = pick.gun === 'colt' ? new THREE.Vector3(0.16, -0.14, -0.42) : new THREE.Vector3(0.19, -0.19, -0.46);
   gun.position.copy(rest);
+  let flare = null;
+  if (night) { flare = muzzleFlare(); flare.position.copy(gun.userData.muzzle); flare.position.z -= 0.04; gun.add(flare); }
   shine(gun, night ? 0.04 : 0.9, night ? envMap : skyLight(renderer, world.scene));
   camera.add(gun); world.scene.add(camera);
   gun.traverse((o) => { o.frustumCulled = false; });
@@ -137,7 +139,7 @@ function startHunt() {
   }
 
   Object.assign(G, {
-    state: 'play', world, scene: world.scene, gun, rest, flash, muzzle, animals, night,
+    state: 'play', world, scene: world.scene, gun, rest, flash, muzzle, flare, flareT: 0, shake: 0, exert: 0, animals, night,
     weapon: new Weapon(pick.gun, pick.shells), goal: { deer: 1, rabbit: 2, turkey: 3 }[pick.animal] || 2,
     kills: 0, time: 0, scope: false, recoil: 0, work: 0, msgT: 0, stepT: 0, cricketT: 1,
     act: null, beatT: 1, fighting: false, fightT: 0, fightCooldown: 12, canFlee: false, stabT: 0, stabUsed: false,
@@ -230,7 +232,8 @@ function shoot() {
   const r = G.weapon.fire();
   if (r.error) { sfx.click(); say(r.error); return; }
   sfx.shot(G.weapon.kind);
-  G.recoil = 1; G.muzzle.intensity = 90;
+  G.recoil = 1; G.shake = 1; G.muzzle.intensity = G.night ? 420 : 90;
+  if (G.flare) { G.flareT = 0.09; G.flare.material.rotation = Math.random() * 6.28; }
   camera.updateMatrixWorld();
   const origin = camera.getWorldPosition(new THREE.Vector3());
   const fwd = camera.getWorldDirection(new THREE.Vector3());
@@ -497,6 +500,12 @@ function update(dt) {
   const look = camera.getWorldDirection(new THREE.Vector3());
   setListener(camera.position, look);
   G.world.follow(player.pos);
+  // running gets your heart going, and it takes a few seconds to settle
+  G.exert = THREE.MathUtils.clamp(G.exert + (player.sprint && player.moving && !player.crawl && !G.scope ? dt * 1.6 : -dt / 3.5), 0, 1);
+  if (!G.night) {
+    G.beatT -= dt;
+    if (G.exert > 0.3 && G.beatT < 0) { sfx.heartbeat(0.35 + G.exert * 0.45); G.beatT = 0.95 - 0.45 * G.exert; }
+  }
   G.world.mist(dt, camera, look, G.flash ? Math.min(1, G.flash.intensity / G.flash.userData.base) : 0);
 
   if (G.night) {
@@ -504,7 +513,8 @@ function update(dt) {
     // your own heart, faster and louder the closer they get
     const near = Math.min(40, ...G.animals.filter((a) => !a.dead).map((a) => a.pos.distanceTo(player.pos)));
     const fear = THREE.MathUtils.clamp((30 - near) / 26, 0, 1);
-    if ((G.beatT -= dt) < 0) { sfx.heartbeat(0.5 + fear * 0.8); G.beatT = 1.1 - 0.65 * fear; }
+    // never stops at night: closer predators and sprinting both speed it up
+    if ((G.beatT -= dt) < 0) { sfx.heartbeat(0.5 + Math.max(fear, G.exert * 0.5) * 0.8); G.beatT = Math.max(0.38, 1.1 - 0.65 * fear - 0.45 * G.exert); }
     const [bear, tiger] = G.animals;
     const apart = bear.pos.distanceTo(tiger.pos);
     G.fightCooldown -= dt;
@@ -535,7 +545,12 @@ function update(dt) {
   // gun animation
   bullets.update(dt, camera);
   G.recoil = Math.max(0, G.recoil - dt * 4); G.work = Math.max(0, G.work - dt); G.stabT = Math.max(0, G.stabT - dt);
-  G.muzzle.intensity = Math.max(0, G.muzzle.intensity - dt * 900);
+  G.muzzle.intensity = Math.max(0, G.muzzle.intensity - dt * (G.night ? 3200 : 900));
+  if (G.flare) {
+    G.flare.visible = G.flareT > 0;
+    G.flare.scale.setScalar(0.5 * (0.6 + 0.4 * Math.max(0, G.flareT / 0.09)));
+    G.flareT -= dt;
+  }
   const gun = G.gun, w = G.weapon;
   gun.position.copy(G.rest);
   gun.position.z += G.recoil * 0.12 - Math.sin(G.stabT / 0.5 * Math.PI) * 0.45;
@@ -557,6 +572,13 @@ function update(dt) {
   const fov = scoped ? 16 : G.scope && !rifle ? 45 : 70;
   camera.fov += (fov - camera.fov) * Math.min(1, dt * 12); camera.updateProjectionMatrix();
   if (G.scope && !rifle) gun.position.set(0, w.kind === 'colt' ? -0.075 : -0.08, G.rest.z + G.recoil * 0.1);
+  // the barrel rattles for a moment after each shot
+  G.shake = Math.max(0, G.shake - dt * 2.8);
+  if (G.shake > 0) {
+    const k = G.shake * G.shake * (w.kind === 'shotgun' ? 1.5 : 1) * (G.scope ? 0.35 : 1), t = G.time;
+    gun.position.x += Math.sin(t * 97) * 0.006 * k; gun.position.y += Math.sin(t * 131 + 1) * 0.005 * k;
+    gun.rotation.x += Math.sin(t * 113 + 2) * 0.03 * k; gun.rotation.y += Math.sin(t * 89) * 0.022 * k; gun.rotation.z += Math.sin(t * 71) * 0.035 * k;
+  }
   gun.visible = !scoped;
   $('scope').classList.toggle('hidden', !scoped);
   $('crosshair').classList.toggle('hidden', scoped);
