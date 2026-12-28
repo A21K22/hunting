@@ -26,7 +26,7 @@ function shine(root, amount) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 6';
+const VERSION = 'Version 7';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -328,6 +328,10 @@ function stab() {
   if (h && h.dist < 3.2) { h.animal.scared = 2.5; (h.animal.kind === 'bear' ? sfx.roar : sfx.snarl)(h.animal.pos); say(`You drove the ${h.animal.kind} back`); G.stabUsed = true; }
 }
 
+// the red wash that closes in during an attack
+const red = document.createElement('div');
+red.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9;opacity:0';
+document.body.appendChild(red);
 function startScare(a) {
   G.state = 'scare'; G.canFlee = false; G.scope = false;
   G.scare = { a, t: 0, stage: 0, pitch: player.pitch, eye: player.eye, gun: G.gun.position.clone() };
@@ -409,9 +413,18 @@ function updateScare(dt) {
   const ground = player.pos.y;
   G.muzzle.intensity = 0;
 
-  // screen is black until the face appears, and again at the last instant
-  const black = (t >= DARK && t < FACE) || t >= END;
-  $('fade').style.opacity = black ? 1 : t < DARK ? (Math.random() < 0.5 ? 0.85 : 0) : 0;
+  // screen is black until the face appears
+  $('fade').style.opacity = t >= DARK && t < FACE ? 1 : t < DARK ? (Math.random() < 0.5 ? 0.85 : 0) : 0;
+  // once it hits you: red creeps in from the edges with your pulse, floods the screen, then sinks to black
+  if (t >= HIT) {
+    const flash = 0.45 * Math.max(0, 1 - (t - HIT) / 0.35);
+    const build = smooth((t - HIT) / (LUNGE - HIT)), flood = smooth((t - LUNGE) / (END - LUNGE)), dark = smooth((t - END) / 0.9);
+    const pulse = 0.1 * Math.max(0, Math.sin((t - HIT) * 11));
+    const centre = Math.min(1, flash + 0.2 * build + 0.8 * flood), edge = Math.min(1, 0.35 + 0.55 * build + pulse + flood);
+    const shade = (r) => `rgb(${Math.round(r * (1 - dark))} 0 0 / `;
+    red.style.background = `radial-gradient(ellipse at center, ${shade(135)}${Math.max(centre, dark)}) 15%, ${shade(70)}${Math.max(edge, dark)}) 90%)`;
+    red.style.opacity = 1;
+  }
 
   const shake = inFace ? 0.05 : t >= HIT ? 0.08 * Math.max(0.15, 1 - (t - HIT) / 0.8) : 0;
   const jitter = () => (Math.random() - 0.5) * shake;
@@ -452,13 +465,13 @@ function updateScare(dt) {
     }
   }
 
-  s.fill.intensity = inFace ? 2.2 + Math.random() * 2.5 : t >= HIT && t < END ? 1.2 + Math.random() : 0;
+  s.fill.intensity = inFace ? 2.2 + Math.random() * 2.5 : t >= HIT && t < END + 0.5 ? 1.2 + Math.random() : 0;
   if (G.flash) {
     G.flash.target.position.set(0, 7 * fall, -12);
     const strobe = Math.random() < 0.18 ? 0.01 : 0.05 + Math.random() * 0.03;
     G.flash.intensity = G.flash.userData.base * (t < DARK ? Math.random() : inFace ? strobe : t >= HIT ? strobe * 0.6 : 0);
   }
-  if (t > END + 0.35) finish(false, a.kind === 'bear' ? 'The bear got you.' : 'The tiger got you.', a.kind);
+  if (t > END + 1) finish(false, a.kind === 'bear' ? 'The bear got you.' : 'The tiger got you.', a.kind);
 }
 function flicker(dt) {
   if (!G.flash) return;
@@ -472,6 +485,7 @@ function flicker(dt) {
 }
 
 function finish(won, text, mauledBy) {
+  if (mauledBy) { $('fade').style.transition = 'none'; red.style.opacity = 0; }
   G.state = 'over'; G.canFlee = false; stopAmbient();
   if (mauledBy) { $('end').classList.add('mauled'); $('end').insertAdjacentHTML('afterbegin', marks(mauledBy)); }
   document.exitPointerLock?.();
