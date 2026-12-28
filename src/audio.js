@@ -1,5 +1,5 @@
-// All sounds are synthesised, so no audio files are needed.
-let ctx, noiseBuf, brownBuf, master, reverb, echo, ambient = null;
+// Sounds are synthesised, so no audio files are needed.
+let ctx, noiseBuf, brownBuf, master, reverb, echo, ambient = null, recorded = null;
 export function initAudio() {
   if (!ctx) {
     ctx = new AudioContext();
@@ -29,6 +29,8 @@ export function initAudio() {
       echo.connect(delay).connect(lp).connect(gain);
       gain.connect(master); gain.connect(reverb);
     }
+    fetch('sounds/sigh.mp3').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+      .then((b) => ctx.decodeAudioData(b)).then((b) => { recorded = b; }).catch(() => {});
   }
   ctx.resume();
 }
@@ -95,6 +97,41 @@ function play(buf, { gain = 1, delay = 0, rate = 1, ...out } = {}) {
   const g = new GainNode(ctx, { gain });
   src.connect(g); route(g, out);
   src.start(ctx.currentTime + delay);
+}
+// A sigh made the way a voice makes one: air (and a little vocal cord) pushed through
+// three resonances of an open mouth and throat.
+function breathe(d, sr) {
+  const resonator = () => {
+    let low = 0, band = 0;
+    return (x, freq, q) => {
+      const f = 2 * Math.sin(Math.PI * freq / sr);
+      low += f * band; band += f * (x - low - band / q);
+      return band / q;
+    };
+  };
+  const mouth = [resonator(), resonator(), resonator()], inward = [resonator(), resonator()];
+  const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  let phase = 0, soft = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, white = Math.random() * 2 - 1;
+    soft += 0.45 * (white - soft);
+    let v = 0;
+    if (t < 0.65) { // in: thinner and quieter
+      const e = Math.sin(Math.PI * t / 0.65) ** 2;
+      v = (inward[0](soft, 1100 + t * 700, 2.2) + inward[1](soft, 2600, 3) * 0.5) * e * 0.3;
+    } else {
+      const u = t - 0.72;
+      if (u > 0) {
+        const e = smooth(u / 0.16) * Math.exp(-Math.max(0, u - 0.16) * 2.3) * smooth((1.85 - u) / 0.4);
+        phase = (phase + (185 - 80 * smooth(u / 1.3)) / sr) % 1;
+        const cords = (phase < 0.6 ? Math.sin(Math.PI * phase / 0.6) ** 2 : 0) - 0.3;
+        const source = soft * 0.9 + cords * 0.55 * Math.exp(-u * 2.2);
+        const open = smooth(u / 1.5);
+        v = (mouth[0](source, 720 - 260 * open, 4) * 1.3 + mouth[1](source, 1180 - 230 * open, 5) * 0.8 + mouth[2](source, 2550, 4) * 0.3) * e;
+      }
+    }
+    d[i] = v;
+  }
 }
 // muzzle blast: a hard spike, a saturated roar that darkens as it dies, and a sinking boom
 const blast = (name, { boom, body, bright, drive }) => buffer(name, 1.3, (d, sr) => {
@@ -238,11 +275,10 @@ export const sfx = {
       for (const f of [120, 240, 360]) tone({ freq: f, type: 'sawtooth', dur: len, attack: 0.008, gain: 0.05, delay: at, wet: 0.15 });
     }
   },
-  // a quick catch of breath, then a long relieved exhale
+  // a breath in, then a long "haaah" out. A recording in sounds/sigh.mp3 takes over if there is one.
   sigh() {
-    noise({ freq: 900, to: 1700, type: 'bandpass', q: 0.9, dur: 0.45, attack: 0.3, gain: 0.28, wet: 0 });
-    noise({ freq: 1200, to: 380, type: 'bandpass', q: 0.8, dur: 1.4, attack: 0.18, gain: 0.85, delay: 0.55, wet: 0.1 });
-    tone({ freq: 165, to: 105, type: 'triangle', dur: 0.8, attack: 0.15, gain: 0.05, delay: 0.6, wet: 0 });
+    if (!ctx) return;
+    play(recorded || buffer('sigh', 2.6, breathe), { gain: recorded ? 0.9 : 0.75, wet: 0.06 });
   },
   paper: () => noise({ freq: 3000, to: 1200, type: 'bandpass', q: 0.6, dur: 0.18, attack: 0.02, gain: 0.3 }),
   whoosh: () => noise({ freq: 300, to: 700, type: 'bandpass', q: 0.8, dur: 0.7, attack: 0.3, gain: 0.2 }),

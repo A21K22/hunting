@@ -35,8 +35,8 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 17';
-document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · E sprint on/off · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
+const VERSION = 'Version 19';
+document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · E sprint on/off · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
 document.head.append(style);
@@ -321,7 +321,8 @@ function startScare(a) {
   player.yaw = Math.atan2(player.pos.x - a.pos.x, player.pos.z - a.pos.z);
   s.turn = Math.atan2(Math.sin(player.yaw - s.yaw), Math.cos(player.yaw - s.yaw));
   s.head = findBone(a.obj, /head(?!.*end)/i);
-  s.jaw = findBone(a.obj, /jaw(?!.*end)/i);
+  // the tiger's mouth is modelled and its roar clip opens it; only the bear needs help
+  s.jaw = a.kind === 'bear' ? findBone(a.obj, /jaw(?!.*end)/i) : null;
   if (s.head && s.jaw) dressMouth(a, s.head, s.jaw);
   // hard side light on the face
   s.fill = new THREE.PointLight(0xffd2b0, 0, 5); s.fill.position.set(-0.55, 0.12, -0.2); camera.add(s.fill);
@@ -381,7 +382,9 @@ function updateScare(dt) {
   const smooth = (x) => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
   const RUSH = 0.18, HIT = 0.95, LUNGE = 2.15, END = 2.45;
   if (s.stage === 0) {
-    s.stage = 2; a.play('idle');
+    s.stage = 2; a.play(a.kind === 'tiger' && a.obj.userData.actions?.attack ? 'attack' : 'idle');
+    // skip the roar's wind-up so its jaws are opening as it reaches you
+    if (a.kind === 'tiger' && a.obj.userData.actions?.attack) a.obj.userData.actions.attack.time = 0.65;
     // where its head is right now, so it charges from there
     a.obj.updateMatrixWorld(true);
     s.from = s.head ? s.head.getWorldPosition(new THREE.Vector3()) : a.pos.clone().add(new THREE.Vector3(0, 1.2, 0));
@@ -428,6 +431,8 @@ function updateScare(dt) {
       up = 0.02 + 0.85 * fall - 0.08 * smooth((t - HIT - 0.6) / 0.6) - 0.2 * lunge;
       side = 0.18 * fall * (1 - lunge);
     }
+    // the tiger's muzzle hangs well below its skull, so hold its head a bit higher and further off
+    if (a.kind === 'tiger' && s.head) { up += 0.17 * (1 - fall); ahead += 0.14 * (1 - lunge); }
     const eye = camera.position;
     const target = new THREE.Vector3(eye.x + fx * ahead + fz * side + jitter(), eye.y + up + jitter(), eye.z + fz * ahead - fx * side + jitter());
     if (t < RUSH) target.lerpVectors(s.from, target.clone(), near);

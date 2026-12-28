@@ -257,6 +257,7 @@ const HITS = {
   bear: [[0, 1.05, 0.5, 0.65], [0, 1.0, -0.5, 0.62], [0, 1.3, 1.15, 0.34]],
   tiger: [[0, 0.8, 0.6, 0.45], [0, 0.78, -0.6, 0.45], [0, 1.05, 1.3, 0.3]],
 };
+const TIGER_MODEL = [[0, 0.85, 0.35, 0.44], [0, 0.88, -0.45, 0.42], [0, 1.12, 0.95, 0.3]];
 const STATS = {
   deer: { walk: 1.0, run: 7, hp: 2, spook: 22, turn: 3 },
   rabbit: { walk: 0.8, run: 4.5, hp: 1, spook: 11, turn: 6 },
@@ -282,7 +283,9 @@ export class Animal {
 
   spheres() {
     this.obj.updateMatrixWorld();
-    return HITS[this.kind].map(([x, y, z, r]) => new THREE.Sphere(this.obj.localToWorld(new THREE.Vector3(x, y, z)), r));
+    // the downloaded tiger is shaped a little differently from the stand-in
+    const shape = this.kind === 'tiger' && this.obj.userData.mixer ? TIGER_MODEL : HITS[this.kind];
+    return shape.map(([x, y, z, r]) => new THREE.Sphere(this.obj.localToWorld(new THREE.Vector3(x, y, z)), r));
   }
 
   play(name) {
@@ -310,7 +313,8 @@ export class Animal {
   }
 
   animate(dt, speed) {
-    this.play(speed === 0 ? 'idle' : speed > this.s.walk * 1.5 ? 'run' : 'walk');
+    const brisk = speed > this.s.walk * 1.5;
+    this.play(speed === 0 ? 'idle' : brisk && speed < this.s.run * 0.6 && this.obj.userData.actions?.trot ? 'trot' : brisk ? 'run' : 'walk');
     this.obj.userData.mixer?.update(dt);
     this.phase += dt * speed * (this.kind === 'rabbit' ? 5 : 3);
     this.legs?.forEach((l, i) => { l.rotation.x = speed ? Math.sin(this.phase + (i % 2) * Math.PI) * 0.55 : 0; });

@@ -115,7 +115,8 @@ export function getModel(key) {
       idle: act(idle),
       walk: act(pick(/^walk$/i, /walk/i)),
       run: act(pick(/^run$/i, /gallop|hop|^trot$/i, /^(?!attack).*run/i)),
-      attack: act(pick(/attack.*angry.*high/i, /attack|bite|fight/i)),
+      attack: act(pick(/attack.*angry.*high/i, /attack|bite|fight/i, /roar/i)),
+      trot: act(pick(/trot/i)),
       death: act([/^death_stand_r\d+$/i, /^(death|die|dying)(?!.*(pose|lying|sitting))/i].map((re) => clips.find((c) => re.test(c.name))).find(Boolean)),
     };
   }
