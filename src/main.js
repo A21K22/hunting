@@ -26,8 +26,8 @@ function shine(root, amount) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 4';
-document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p>`);
+const VERSION = 'Version 5';
+document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
 document.head.append(style);
@@ -366,6 +366,12 @@ function updateScare(dt) {
   a.obj.rotation.set(-rear, player.yaw + Math.sin(t * 19) * 0.05 * fall, Math.sin(t * 27) * 0.02);
   const side = 0.22 * fall;                                             // left of the gun
   a.pos.set(player.pos.x + fx * (dist - 0.7 * fall + hz) + fz * side, ground + headY - hy, player.pos.z + fz * (dist - 0.7 * fall + hz) - fx * side);
+  // downloaded models rear up with their own attack animation, so keep their feet on the ground
+  if (!a.legs) {
+    const away = dist - 0.7 * fall + 1.15 * Math.max(fall, 1 - charge);
+    a.obj.rotation.set(0, player.yaw, 0);
+    a.pos.set(player.pos.x + fx * away + fz * side, ground, player.pos.z + fz * away - fx * side);
+  }
   a.obj.userData.mixer?.update(dt);
 
   if (G.flash) {
