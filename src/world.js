@@ -3,6 +3,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { groundMaterial } from './terrain.js';
 import { makeCrowns, crownMaterial } from './trees.js';
+import { HAZE, hazeSky, makeMist } from './haze.js';
 
 export const BOUND = 90; // edge of the night forest; the daytime one never ends
 // the land repeats every SIZE metres, so everything on it has to repeat too
@@ -72,7 +73,7 @@ export function buildWorld(night) {
     scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xaebbd8, size: 1.6, sizeAttenuation: false, fog: false })));
     seed = 7;
   } else {
-    scene.fog = new THREE.FogExp2(0xd8c9ae, 0.0115);
+    scene.fog = new THREE.FogExp2(HAZE, 0.0115);
     const sky = new Sky(); sky.scale.setScalar(4000);
     const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(73), THREE.MathUtils.degToRad(150));
     sky.material.uniforms.sunPosition.value.copy(sunDir);
@@ -81,16 +82,17 @@ export function buildWorld(night) {
     sky.material.uniforms.mieCoefficient.value = 0.002;
     sky.material.uniforms.mieDirectionalG.value = 0.85;
     scene.add(sky);
+    hazeSky(sky);
     scene.userData.sky = sky;
-    scene.add(new THREE.HemisphereLight(0xbdd6ff, 0x5a4526, 0.3));
-    const sun = new THREE.DirectionalLight(0xffcf8a, 4);
+    scene.add(new THREE.HemisphereLight(0xd6dcd6, 0x6a5a3c, 0.65));
+    const sun = new THREE.DirectionalLight(0xffcf8a, 3.3);
     sun.position.copy(sunDir).multiplyScalar(80);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, far: 220 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
-    sun.shadow.radius = 4;
+    sun.shadow.radius = 6;
     const flare = new Lensflare();
     flare.addElement(new LensflareElement(glow('255,214,150'), 260, 0));
     for (const [size, at, c] of [[70, 0.3, '255,190,120'], [90, 0.55, '160,220,255'], [60, 0.75, '255,230,180'], [130, 1, '190,160,255']]) flare.addElement(new LensflareElement(glow(c, true), size, at));
@@ -221,5 +223,5 @@ export function buildWorld(night) {
       c.solid.position.set(x, 0, z); c.turf.position.set(x, 0, z);
     }
   };
-  return { scene, trunks, wind, follow };
+  return { scene, trunks, wind, follow, mist: makeMist(scene, night) };
 }

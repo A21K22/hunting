@@ -262,12 +262,12 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
           if (act) { playRifle(rig, act, dt, sfx.bolt); if (act.t >= act.dur) act = null; }
           if (!rig && bolt) { if (entered && u >= 1) { u = 0; sfx.prime(kind); } u = Math.min(1, u + dt * 1.6); bolt.position.z = Math.sin(u * Math.PI) * 0.09; }
         } else if (cyl) {
-          if (entered) u = 0;
-          u = Math.min(1, u + dt / 1.6);
-          const angle = (1 - (1 - u) ** 3) * Math.PI * 4; // spins fast, clicks to a stop
+          if (entered && u >= 1) { u = 0; turned = 0; }
+          u = Math.min(1, u + dt / 2.6);
+          const angle = u * u * u * (u * (u * 6 - 15) + 10) * Math.PI * 4; // from rest, up to speed, then clicks to a stop
           cyl.rotation.z += angle - turned;
           if (Math.floor(angle / 1.047) > Math.floor(turned / 1.047)) sfx.spin();
-          turned = u >= 1 ? 0 : angle;
+          turned = angle;
         }
       };
       item(gun, [x, 1.36, 2.17], text, () => { pick.gun = kind; sfx.prime(kind); items.forEach((o) => { o.onClick = null; }); tween(0.5, (k) => { gun.position.z = -0.5 * ease(k); }, () => onDone(pick)); },

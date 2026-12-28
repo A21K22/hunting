@@ -35,7 +35,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 13';
+const VERSION = 'Version 14';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -250,6 +250,8 @@ function shoot() {
   } else add(rayAnimal(origin, fwd), fwd);
 
   const scene = G.scene, game = G, landed = new Set();
+  bullets.muzzle(scene, muzzle, fwd);
+  const round = r.shell === 'bullet' ? G.weapon.kind : r.shell;
   for (const { dir, animal, dist } of dirs) {
     const to = origin.clone().addScaledVector(dir, dist ?? 200);
     bullets.fire(scene, muzzle.clone(), to, (at) => {
@@ -259,7 +261,7 @@ function shoot() {
       landed.add(animal || 'ground');
       sfx.impact(at, !!animal);
       if (animal && !animal.dead && G === game) damage(animal, r.shell, hits.get(animal));
-    });
+    }, round);
   }
   if (!G.night) G.animals.forEach((a) => { a.scared = 6; });
   if (G.state === 'play' && G.weapon.empty) G.outT = 3.5;
@@ -491,6 +493,7 @@ function update(dt) {
   const look = camera.getWorldDirection(new THREE.Vector3());
   setListener(camera.position, look);
   G.world.follow(player.pos);
+  G.world.mist(dt, camera, look, G.flash ? Math.min(1, G.flash.intensity / G.flash.userData.base) : 0);
 
   if (G.night) {
     player.beam = !!G.flash && G.flash.intensity > G.flash.userData.base * 0.5;
