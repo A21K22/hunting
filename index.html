@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Timberline Hunt</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="menu" class="screen">
+  <h1>Timberline Hunt</h1>
+  <input id="name" maxlength="20" placeholder="Your name" autocomplete="off">
+  <div class="row"><button data-mode="day">Day</button><button data-mode="night">Night</button></div>
+  <p class="small">Mouse look · Click shoot · WASD move · V scope · B bolt/prime · R reload</p>
+</div>
+<div id="hud" class="hidden">
+  <div id="objective"></div>
+  <div id="ammo"></div>
+  <div id="crosshair">+</div>
+  <div id="scope" class="hidden"></div>
+  <div id="msg"></div>
+  <div id="prompt"></div>
+</div>
+<div id="hint" class="hidden"></div>
+<div id="pause" class="screen hidden"><h2>Paused</h2><p>Click to keep hunting</p></div>
+<div id="end" class="screen hidden"><h2 id="endTitle"></h2><p id="endText"></p><button id="again">Back to menu</button></div>
+<div id="fade"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
