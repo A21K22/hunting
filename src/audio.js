@@ -291,7 +291,7 @@ export const sfx = {
   // a breath in, then a long "haaah" out. A recording in sounds/sigh.mp3 takes over if there is one.
   sigh() {
     if (!ctx) return;
-    play(recorded.sigh || buffer('sigh', 2.6, breathe), { gain: recorded.sigh ? 0.9 : 0.75, wet: 0.06 });
+    play(recorded.sigh || buffer('sigh', 2.6, breathe), { gain: recorded.sigh ? 0.45 : 0.4, wet: 0.06 });
   },
   paper: () => noise({ freq: 3000, to: 1200, type: 'bandpass', q: 0.6, dur: 0.18, attack: 0.02, gain: 0.3 }),
   whoosh: () => noise({ freq: 300, to: 700, type: 'bandpass', q: 0.8, dur: 0.7, attack: 0.3, gain: 0.2 }),
