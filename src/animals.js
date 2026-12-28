@@ -412,7 +412,8 @@ export class Animal {
 
   enrage() {
     if (this.charging) return;
-    this.charging = true; sfx.roar(this.pos); this.soundT = 0.2;
+    this.charging = true; this.soundT = 0.2;
+    if (!this.seen) { this.seen = true; sfx.growl(this.pos); } // only the first time it finds you
   }
 
   // The tiger stalks in from your flank. The first time the light finds it, it melts back into
@@ -433,10 +434,8 @@ export class Animal {
       else return [this.s.run, this.pos.x + rx / d * 10, this.pos.z + rz / d * 10];
     }
     if (d < 7) {
-      if (!this.pouncing) { this.pouncing = true; sfx.snarl(this.pos); } // the only warning
       return [this.s.run, player.pos.x, player.pos.z];
     }
-    this.pouncing = false;
     if (d < 11) this.committed = true;
     const toward = Math.atan2(-rx, -rz);
     if (!this.spooked && !this.committed && inFront > -0.2) {
@@ -460,7 +459,7 @@ export class Animal {
     let speed = 0, tx = player.pos.x, tz = player.pos.z;
     if (night.time < 8) { /* a few quiet seconds to start */ }
     else if (this.scared > 0) { // driven back by the knife
-      this.scared -= dt; this.charging = false; this.pouncing = false;
+      this.scared -= dt; this.charging = false;
       speed = this.s.run; tx = this.pos.x * 2 - player.pos.x; tz = this.pos.z * 2 - player.pos.z;
     } else if (this.kind === 'bear') [speed, tx, tz] = this.bear(dt, player, d, trunks);
     else [speed, tx, tz] = this.tiger(dt, player, d, trunks);
@@ -468,7 +467,6 @@ export class Animal {
     if (this.soundT < 0 && speed > 0) {
       if (this.kind === 'bear') {
         sfx.stomp(this.pos);
-        if (Math.random() < 0.12) (this.charging ? sfx.roar : sfx.growl)(this.pos);
         this.soundT = this.charging ? 0.3 : 0.75;
       } else {
         sfx.rustle(this.pos); // grass is all you get

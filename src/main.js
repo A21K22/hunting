@@ -35,7 +35,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 22';
+const VERSION = 'Version 23';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · E sprint on/off · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -284,7 +284,8 @@ function damage(a, shell, { n, dist }) {
   if (!G.night) dmg = G.weapon.kind === 'colt' || a.kind !== 'deer' ? a.s.hp : 1;
   else {
     const close = shell === 'buck' && dist < 9 && n >= 4;
-    if (a.kind === 'bear' && !a.shotOnce) { a.shotOnce = true; a.enrage(); sfx.roar(a.pos); say('The bear did not even flinch'); return; }
+    if (a.kind === 'bear' && !a.shotOnce) { a.shotOnce = true; a.enrage(); say('The bear did not even flinch'); return; }
+    if (a.kind === 'tiger' && !a.roared) { a.roared = true; sfx.snarl(a.pos); }
     if (a.kind === 'tiger') dmg = shell === 'slug' || close ? 1 : 0;
     else dmg = shell === 'slug' || close ? 1 : dist < 20 ? n / 18 : 0;
   }
@@ -308,7 +309,7 @@ function stab() {
   if (!best) return;
   G.stabUsed = true;
   if (best.kind === 'tiger') { sfx.snarl(best.pos); fell(best); return; }
-  best.scared = 2.5; sfx.roar(best.pos); say('You drove the bear back');
+  best.scared = 2.5; say('You drove the bear back');
 }
 
 // two points of light where the beam finds the tiger's eyes
@@ -446,8 +447,7 @@ function updateScare(dt) {
     s.from = s.head ? s.head.getWorldPosition(new THREE.Vector3()) : a.pos.clone().add(new THREE.Vector3(0, 1.2, 0));
   }
   if (s.stage === 2 && t >= HIT) { s.stage = 3; sfx.slam(); a.openMouth(); }
-  if (s.stage === 3 && t >= LUNGE) { s.stage = 4; sfx.scream(a.kind); }
-
+  
   const fall = smooth((t - HIT) / 0.5), lunge = smooth((t - LUNGE) / (END - LUNGE));
   const inFace = t < HIT;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
