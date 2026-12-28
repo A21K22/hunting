@@ -4,11 +4,11 @@ import { buildWorld, height, BOUND } from './world.js';
 import { Animal } from './animals.js';
 import { makeGun, Weapon } from './weapons.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { initAudio, setListener, sfx } from './audio.js';
+import { initAudio, setListener, sfx, startAmbient, stopAmbient, pauseAudio, resumeAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -25,6 +25,31 @@ function shine(root, amount) {
   root.traverse((o) => { if (o.material?.metalness > 0.3) { o.material.envMap = envMap; o.material.envMapIntensity = amount; o.material.needsUpdate = true; } });
 }
 const loaded = loadModels();
+// version tag, so you can tell which build is live
+const VERSION = 'Version 3';
+document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · C crawl (daylight)</p>`);
+const style = document.createElement('style');
+style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
+document.head.append(style);
+
+// no blood: torn scratches for the bear, tooth punctures for the tiger
+function marks(kind) {
+  let shapes = '';
+  if (kind === 'bear') {
+    for (let i = 0; i < 4; i++) {
+      const x = 250 + i * 135, y = 40 + Math.abs(i - 1.5) * 40;
+      const d = `M${x} ${y} Q${x + 190} ${y + 190} ${x + 230} ${y + 500} Q${x + 130} ${y + 220} ${x} ${y}Z`;
+      shapes += `<path d="${d}" fill="#000" stroke="#d8cbb8" stroke-width="5" stroke-linejoin="round"/>`;
+    }
+  } else {
+    for (const [cy, dir] of [[70, 1], [400, -1]]) for (let i = 0; i < 9; i++) {
+      const a = (i - 4) / 4, x = 500 + a * 250, y = cy + a * a * 90 * dir, big = Math.abs(i - 4) === 3;
+      const w = big ? 30 : 15, h = big ? 120 : 45;
+      shapes += `<path d="M${x - w} ${y} Q${x} ${y - 14 * dir} ${x + w} ${y} Q${x + w * 0.4} ${y + h * 0.6 * dir} ${x} ${y + h * dir} Q${x - w * 0.4} ${y + h * 0.6 * dir} ${x - w} ${y}Z" fill="#000" stroke="#d8cbb8" stroke-width="4"/>`;
+    }
+  }
+  return `<svg id="marks" viewBox="0 0 1000 680" preserveAspectRatio="xMidYMid meet">${shapes}</svg>`;
+}
 const player = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, moving: false };
 const keys = {};
 let G = null; // current game
@@ -115,7 +140,7 @@ function step() {
     addItem(torch, -0.55, 0.12, 0, 'Flashlight', () => { pick.attach = 'flashlight'; sfx.click(); step(); });
     addItem(knife, 0.55, 0.12, 0, 'Bayonet', () => { pick.attach = 'bayonet'; sfx.click(); step(); });
   } else if (mode === 'night' && pick.shells.length < 6) {
-    const load = (type) => { pick.shells.push(type); sfx.click(); step(); };
+    const load = (type) => { pick.shells.push(type); sfx.shell(); step(); };
     hint(`Click shells to load them, in firing order (${pick.shells.length}/6)`);
     addItem(shellMesh('buck'), -0.55, 0, 0.05, 'Buckshot', () => load('buck'), 1.4);
     addItem(shellMesh('slug'), 0.55, 0, 0.05, 'Slug', () => load('slug'), 1.4);
@@ -147,6 +172,7 @@ function startHunt() {
   if (pick.attach === 'flashlight') {
     flash = new THREE.SpotLight(0xfff1d0, 170, 55, 0.34, 0.45, 1.6);
     flash.position.set(0.17, -0.19, -1.05); flash.target.position.set(0, 0, -12);
+    flash.userData.base = flash.intensity;
     flash.castShadow = true; flash.shadow.mapSize.set(1024, 1024);
     camera.add(flash, flash.target);
   }
@@ -155,7 +181,9 @@ function startHunt() {
   if (pick.attach === 'bayonet') { world.scene.fog.density = 0.035; world.scene.add(new THREE.HemisphereLight(0x52709f, 0x0a0d12, 0.35)); }
   const muzzle = new THREE.PointLight(0xffb45a, 0, 25); muzzle.position.set(0.15, -0.1, -1.2); camera.add(muzzle);
 
-  player.pos.set(0, height(0, 0), 0); player.yaw = 0; player.pitch = 0;
+  player.pos.set(0, height(0, 0), 0); player.yaw = 0; player.pitch = 0; player.crawl = false; player.eye = 1.68;
+  startAmbient(night);
+  renderer.toneMappingExposure = night ? 0.8 : 0.55;
   camera.fov = 70; camera.updateProjectionMatrix();
 
   const animals = [];
@@ -187,8 +215,8 @@ function say(t, secs = 2) { $('msg').textContent = t; G.msgT = secs; }
 
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
-  if (G?.state === 'play' && !locked) { G.state = 'paused'; $('pause').classList.remove('hidden'); }
-  else if (G?.state === 'paused' && locked) { G.state = 'play'; $('pause').classList.add('hidden'); }
+  if (G?.state === 'play' && !locked) { G.state = 'paused'; pauseAudio(); $('pause').classList.remove('hidden'); }
+  else if (G?.state === 'paused' && locked) { G.state = 'play'; resumeAudio(); $('pause').classList.add('hidden'); }
 });
 $('pause').addEventListener('click', lock);
 
@@ -223,7 +251,8 @@ addEventListener('keydown', (e) => {
   const w = G.weapon;
   if (e.code === 'KeyV') G.scope = !G.scope;
   if (e.code === 'KeyB') { const err = w.prime(); if (err) say(err); else { G.work = 0.5; sfx.bolt(); } }
-  if (e.code === 'KeyR') { const err = w.reload(); if (err) say(err); else { G.work = 1; sfx.bolt(); say('Reloaded. Press B to chamber a round'); } }
+  if (e.code === 'KeyR') { const err = w.reload(); if (err) say(err); else { G.work = 1; sfx.reload(); say('Reloaded. Press B to chamber a round'); } }
+  if (e.code === 'KeyC') { if (G.night) say('Too dark to crawl out here'); else { player.crawl = !player.crawl; sfx.step(true); say(player.crawl ? 'Crawling' : 'Standing'); } }
   if (e.code === 'KeyE' && G.canFlee) finish(true, 'You slipped away while they fought each other.');
 });
 
@@ -299,15 +328,49 @@ function stab() {
   if (h && h.dist < 3.2) { h.animal.scared = 2.5; (h.animal.kind === 'bear' ? sfx.roar : sfx.snarl)(h.animal.pos); say(`You drove the ${h.animal.kind} back`); G.stabUsed = true; }
 }
 
-function finish(won, text) {
-  G.state = 'over'; G.canFlee = false;
+function startScare(a) {
+  G.state = 'scare'; G.scare = { a, t: 0 }; G.canFlee = false; G.scope = false;
+  stopAmbient(); sfx.scream(a.kind); a.openMouth();
+  $('hud').classList.add('hidden'); G.gun.visible = false;
+  camera.fov = 70; camera.updateProjectionMatrix();
+  const lamp = new THREE.PointLight(0xffd9b0, 3, 6); lamp.position.set(0.35, 0.35, 0.2); camera.add(lamp);
+}
+// the animal rushes right up to your face and screams
+function updateScare(dt) {
+  const { a } = G.scare, t = (G.scare.t += dt);
+  const [hy, hz] = a.kind === 'bear' ? [1.22, 1.2] : [1.0, 1.35];
+  const k = Math.min(1, t / 0.3), d = 3.4 - 2.3 * k * k + Math.sin(t * 34) * 0.03;
+  const eyeY = player.pos.y + player.eye, fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  camera.position.set(player.pos.x, eyeY, player.pos.z);
+  const shake = 0.05 * Math.max(0, 1 - t / 1.8);
+  camera.rotation.set((Math.random() - 0.5) * shake, player.yaw + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  a.obj.rotation.set(0, player.yaw, Math.sin(t * 40) * 0.035);
+  a.pos.set(player.pos.x + fx * (d + hz), eyeY - hy, player.pos.z + fz * (d + hz));
+  a.obj.userData.mixer?.update(dt);
+  if (G.flash) G.flash.intensity = G.flash.userData.base * (Math.random() < 0.25 ? 0.05 : 0.35);
+  if (t > 1.9) finish(false, a.kind === 'bear' ? 'The bear got you.' : 'The tiger got you.', a.kind);
+}
+function flicker(dt) {
+  if (!G.flash) return;
+  G.nextFlicker = (G.nextFlicker ?? 3) - dt;
+  let f = 0.93 + Math.random() * 0.07;
+  if (G.nextFlicker < 0) {
+    f = Math.random() < 0.45 ? 0.04 : 0.3 + Math.random() * 0.6;
+    if (G.nextFlicker < -(G.burst ||= 0.15 + Math.random() * 0.45)) { G.nextFlicker = 1.5 + Math.random() * 5; G.burst = 0; }
+  }
+  G.flash.intensity = G.flash.userData.base * f;
+}
+
+function finish(won, text, mauledBy) {
+  G.state = 'over'; G.canFlee = false; stopAmbient();
+  if (mauledBy) { $('end').classList.add('mauled'); $('end').insertAdjacentHTML('afterbegin', marks(mauledBy)); }
   document.exitPointerLock?.();
-  $('fade').style.opacity = 0.7;
+  $('fade').style.opacity = mauledBy ? 1 : 0.7;
   setTimeout(() => {
     $('pause').classList.add('hidden'); $('hud').classList.add('hidden');
     $('endTitle').textContent = won ? `Well done, ${playerName}` : `Hunt over, ${playerName}`;
     $('endText').textContent = text; $('end').classList.remove('hidden');
-  }, 900);
+  }, mauledBy ? 150 : 900);
 }
 
 function update(dt) {
@@ -316,7 +379,7 @@ function update(dt) {
   const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   player.moving = !!(f || s);
   if (player.moving) {
-    const v = (G.scope ? 1.8 : 4.6) * dt / Math.hypot(f, s);
+    const v = (player.crawl ? 1.3 : G.scope ? 1.8 : 4.6) * dt / Math.hypot(f, s);
     let x = player.pos.x + (fx * f - fz * s) * v, z = player.pos.z + (fz * f + fx * s) * v;
     for (const t of G.world.trunks) {
       const ex = x - t.x, ez = z - t.z, e = Math.hypot(ex, ez), min = t.r + 0.35;
@@ -324,9 +387,11 @@ function update(dt) {
     }
     x = THREE.MathUtils.clamp(x, -BOUND, BOUND); z = THREE.MathUtils.clamp(z, -BOUND, BOUND);
     player.pos.set(x, height(x, z), z);
-    if ((G.stepT -= dt) < 0) { sfx.step(); G.stepT = 0.45; }
+    if ((G.stepT -= dt) < 0) { sfx.step(player.crawl); G.stepT = player.crawl ? 0.7 : 0.45; }
   }
-  camera.position.set(player.pos.x, player.pos.y + 1.68 + (player.moving ? Math.sin(G.time * 11) * 0.025 : 0), player.pos.z);
+  player.eye += ((player.crawl ? 0.72 : 1.68) - player.eye) * Math.min(1, dt * 7);
+  const bob = player.moving ? Math.sin(G.time * (player.crawl ? 6 : 11)) * 0.025 : 0;
+  camera.position.set(player.pos.x, player.pos.y + player.eye + bob, player.pos.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
   camera.updateMatrixWorld();
   const look = camera.getWorldDirection(new THREE.Vector3());
@@ -348,18 +413,14 @@ function update(dt) {
     for (const a of G.animals) {
       const other = a === bear ? tiger : bear;
       if (a.updateHunter(dt, player, other, G, G.world.trunks) && G.state === 'play') {
-        sfx.roar(a.pos);
-        return finish(false, `The ${a.kind} reached you.`);
+        return startScare(a);
       }
     }
-    if ((G.cricketT -= dt) < 0) {
-      G.cricketT = 0.6 + Math.random() * 2;
-      const [x, z] = randomSpot(8, 25);
-      sfx.cricket(new THREE.Vector3(player.pos.x + x, 0.2, player.pos.z + z));
-    }
+    flicker(dt);
   } else {
     G.animals.forEach((a) => a.updatePrey(dt, player, G.world.trunks));
     const { sun, sunDir } = G.scene.userData;
+    G.scene.userData.flare.position.copy(sunDir).multiplyScalar(1000).add(camera.position);
     sun.target.position.copy(player.pos); sun.position.copy(player.pos).addScaledVector(sunDir, 80);
   }
   $('prompt').textContent = G.canFlee ? 'They are fighting each other. Press E to run away' : '';
@@ -398,6 +459,7 @@ renderer.setAnimationLoop(() => {
   if (!G || window.__hold) return;
   if (G.state === 'play') { update(dt); G.world.wind.value += dt; }
   else if (G.state === 'camp') G.items.forEach((i) => { const t = G.hover === i ? 0.07 : 0; if (i.userData.obj) i.userData.obj.position.y += (t - i.userData.obj.position.y) * 0.2; });
+  else if (G.state === 'scare') updateScare(dt);
   renderer.render(G.scene, camera);
 });
-window.__game = { get G() { return G; }, player, camera, update, render: () => renderer.render(G.scene, camera) };
+window.__game = { get G() { return G; }, player, camera, update, updateScare, startScare, render: () => renderer.render(G.scene, camera) };

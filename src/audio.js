@@ -1,14 +1,39 @@
 // All sounds are synthesised, so no audio files are needed.
-let ctx, noiseBuf;
+let ctx, noiseBuf, brownBuf, master, reverb, echo, ambient = null;
 export function initAudio() {
   if (!ctx) {
     ctx = new AudioContext();
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const sr = ctx.sampleRate;
+    noiseBuf = ctx.createBuffer(1, sr * 3, sr);
+    brownBuf = ctx.createBuffer(1, sr * 3, sr);
+    const d = noiseBuf.getChannelData(0), b = brownBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < d.length; i++) { d[i] = Math.random() * 2 - 1; last = (last + 0.02 * d[i]) / 1.02; b[i] = last * 3.5; }
+    master = new DynamicsCompressorNode(ctx, { threshold: -14, ratio: 5 });
+    const warm = new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 4500, gain: -5 });
+    master.connect(warm).connect(ctx.destination);
+    // outdoor reverb tail
+    const ir = ctx.createBuffer(2, sr * 2.8, sr);
+    for (let c = 0; c < 2; c++) {
+      const x = ir.getChannelData(c); let s = 0;
+      for (let i = 0; i < x.length; i++) { s += 0.18 * ((Math.random() * 2 - 1) - s); x[i] = s * Math.pow(1 - i / x.length, 2.6); }
+    }
+    reverb = new ConvolverNode(ctx, { buffer: ir });
+    reverb.connect(new GainNode(ctx, { gain: 0.9 })).connect(master);
+    // gunshot bouncing back off the hills: each repeat is duller and quieter
+    echo = new GainNode(ctx);
+    for (const [t, g, f] of [[0.38, 0.4, 1400], [0.82, 0.24, 900], [1.4, 0.13, 600], [2.1, 0.07, 420]]) {
+      const delay = new DelayNode(ctx, { delayTime: t, maxDelayTime: 3 });
+      const lp = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: f });
+      const gain = new GainNode(ctx, { gain: g });
+      echo.connect(delay).connect(lp).connect(gain);
+      gain.connect(master); gain.connect(reverb);
+    }
   }
   ctx.resume();
 }
+export const pauseAudio = () => ctx?.suspend();
+export const resumeAudio = () => ctx?.resume();
 export function setListener(pos, fwd) {
   if (!ctx) return;
   const l = ctx.listener;
@@ -17,48 +42,133 @@ export function setListener(pos, fwd) {
     l.forwardX.value = fwd.x; l.forwardY.value = fwd.y; l.forwardZ.value = fwd.z;
   } else { l.setPosition(pos.x, pos.y, pos.z); l.setOrientation(fwd.x, fwd.y, fwd.z, 0, 1, 0); }
 }
-function out(pos) {
-  if (!pos) return ctx.destination;
-  const p = new PannerNode(ctx, { panningModel: 'HRTF', refDistance: 4, rolloffFactor: 1.1, positionX: pos.x, positionY: pos.y, positionZ: pos.z });
-  p.connect(ctx.destination);
-  return p;
+function route(node, { pos, wet = 0.12, far = false }) {
+  let out = node;
+  if (pos) out = node.connect(new PannerNode(ctx, { panningModel: 'HRTF', refDistance: 4, rolloffFactor: 1.1, positionX: pos.x, positionY: pos.y, positionZ: pos.z }));
+  out.connect(master);
+  if (wet) out.connect(new GainNode(ctx, { gain: wet })).connect(reverb);
+  if (far) out.connect(echo);
 }
-function burst({ dur, freq, type = 'lowpass', gain, pos, delay = 0 }) {
+function env(t, gain, attack, dur) {
+  const g = new GainNode(ctx, { gain: 0 });
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  return g;
+}
+function noise({ dur, gain, freq, to, type = 'lowpass', q = 0.7, attack = 0.003, delay = 0, brown, ...out }) {
   if (!ctx) return;
   const t = ctx.currentTime + delay;
-  const src = new AudioBufferSourceNode(ctx, { buffer: noiseBuf });
-  const f = new BiquadFilterNode(ctx, { type, frequency: freq });
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(gain, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  src.connect(f).connect(g).connect(out(pos));
-  src.start(t, Math.random()); src.stop(t + dur);
+  const src = new AudioBufferSourceNode(ctx, { buffer: brown ? brownBuf : noiseBuf, loop: true });
+  const f = new BiquadFilterNode(ctx, { type, frequency: freq, Q: q });
+  if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  const g = env(t, gain, attack, dur);
+  src.connect(f).connect(g); route(g, out);
+  src.start(t, Math.random() * 2); src.stop(t + dur + 0.05);
 }
-function growl(pos, f0, dur, gain) {
+function tone({ dur, gain, freq, to, type = 'sine', attack = 0.003, delay = 0, ...out }) {
+  if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const o = new OscillatorNode(ctx, { type, frequency: freq });
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  const g = env(t, gain, attack, dur);
+  o.connect(g); route(g, out);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+// a solid metal-on-metal knock: low thud, a little grit, two short rings
+function clack(delay, weight = 1) {
+  tone({ freq: 190, to: 90, dur: 0.09, gain: 0.5 * weight, delay });
+  noise({ freq: 1100, type: 'bandpass', q: 1.2, dur: 0.06, gain: 0.55 * weight, delay });
+  tone({ freq: 640, dur: 0.07, gain: 0.07 * weight, type: 'triangle', delay });
+  tone({ freq: 1030, dur: 0.045, gain: 0.04 * weight, type: 'triangle', delay });
+}
+const slide = (delay, from, to) => noise({ freq: from, to, type: 'bandpass', q: 1.5, attack: 0.04, dur: 0.16, gain: 0.3, delay, brown: false });
+
+function animalVoice({ f0, f1, dur, gain, formant, rasp, pos, wet = 0.35 }) {
   if (!ctx) return;
   const t = ctx.currentTime;
-  const o = new OscillatorNode(ctx, { type: 'sawtooth', frequency: f0 });
-  o.frequency.linearRampToValueAtTime(f0 * 0.6, t + dur);
-  const lfo = new OscillatorNode(ctx, { frequency: 23 });
-  const lg = new GainNode(ctx, { gain: f0 * 0.3 });
-  lfo.connect(lg).connect(o.frequency);
-  const f = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 500 });
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + 0.15);
-  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(f).connect(g).connect(out(pos));
-  o.start(t); lfo.start(t); o.stop(t + dur); lfo.stop(t + dur);
-  burst({ dur, freq: 700, gain: gain * 0.5, pos });
+  const drive = new WaveShaperNode(ctx, { curve: Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 4)) });
+  const f = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: formant, Q: 2 });
+  const g = env(t, gain, 0.08, dur);
+  const lfo = new OscillatorNode(ctx, { frequency: rasp });
+  const depth = new GainNode(ctx, { gain: f0 * 0.22 });
+  lfo.connect(depth);
+  for (const mult of [1, 1.01, 1.5]) {
+    const o = new OscillatorNode(ctx, { type: 'sawtooth', frequency: f0 * mult });
+    o.frequency.linearRampToValueAtTime(f0 * mult * 1.25, t + dur * 0.25);
+    o.frequency.exponentialRampToValueAtTime(f1 * mult, t + dur);
+    depth.connect(o.frequency);
+    o.connect(new GainNode(ctx, { gain: 0.3 })).connect(drive);
+    o.start(t); o.stop(t + dur);
+  }
+  drive.connect(f).connect(g); route(g, { pos, wet });
+  lfo.start(t); lfo.stop(t + dur);
+  noise({ freq: formant * 1.6, to: formant * 0.6, type: 'bandpass', q: 0.8, attack: 0.08, dur, gain: gain * 0.6, pos, wet });
 }
+
 export const sfx = {
-  shot: (big) => { burst({ dur: big ? 0.9 : 0.6, freq: big ? 1400 : 2600, gain: 0.9 }); burst({ dur: 1.6, freq: 300, gain: 0.5, delay: 0.05 }); },
-  click: () => burst({ dur: 0.04, freq: 2500, type: 'highpass', gain: 0.35 }),
-  bolt: () => { sfx.click(); burst({ dur: 0.12, freq: 1800, type: 'bandpass', gain: 0.5, delay: 0.12 }); burst({ dur: 0.06, freq: 2500, type: 'highpass', gain: 0.4, delay: 0.35 }); },
-  step: () => burst({ dur: 0.12, freq: 600, gain: 0.12 }),
-  rustle: (pos) => { for (let i = 0; i < 3; i++) burst({ dur: 0.18, freq: 3500, type: 'bandpass', gain: 0.45, pos, delay: i * 0.09 }); },
-  stomp: (pos) => { burst({ dur: 0.3, freq: 160, gain: 1.4, pos }); burst({ dur: 0.15, freq: 2200, type: 'bandpass', gain: 0.3, pos }); },
-  roar: (pos) => growl(pos, 85, 1.6, 0.9),
-  snarl: (pos) => growl(pos, 150, 0.8, 0.6),
-  cricket: (pos) => { for (let i = 0; i < 4; i++) burst({ dur: 0.04, freq: 4800, type: 'bandpass', gain: 0.05, pos, delay: i * 0.07 }); },
+  shot(big) {
+    const k = big ? 1 : 0.8;
+    noise({ freq: 1800, type: 'highpass', dur: 0.05, gain: 0.9 * k, far: true, wet: 0.5 });       // crack
+    noise({ freq: 3200, to: 160, dur: 0.55, gain: 1.4 * k, far: true, wet: 0.8 });                // blast
+    tone({ freq: big ? 130 : 170, to: 36, dur: 0.4, gain: 1.2 * k, wet: 0.2 });                    // thump
+    noise({ freq: 260, dur: 1.8, gain: 0.7 * k, brown: true, attack: 0.05, wet: 1 });              // rumble
+  },
+  click: () => clack(0, 0.35),
+  bolt: () => { clack(0, 0.6); slide(0.06, 900, 500); slide(0.24, 500, 1000); clack(0.4, 1); },
+  reload: () => { clack(0, 0.8); slide(0.1, 700, 400); clack(0.45, 0.5); slide(0.55, 400, 800); clack(0.7, 1); },
+  shell: () => { clack(0, 0.45); slide(0.02, 500, 900); },
+  step: (crawl) => noise(crawl
+    ? { freq: 900, type: 'bandpass', dur: 0.3, gain: 0.12, attack: 0.08 }
+    : { freq: 420, dur: 0.14, gain: 0.35, brown: true, attack: 0.01 }),
+  rustle: (pos) => { for (let i = 0; i < 4; i++) noise({ freq: 2200 + Math.random() * 1200, type: 'bandpass', q: 0.6, dur: 0.22, attack: 0.05, gain: 0.5, pos, delay: i * 0.09 }); },
+  stomp: (pos) => { tone({ freq: 75, to: 35, dur: 0.3, gain: 1.6, pos }); noise({ freq: 220, dur: 0.35, gain: 1.2, brown: true, pos }); noise({ freq: 1800, type: 'bandpass', dur: 0.14, gain: 0.25, pos }); },
+  roar: (pos) => animalVoice({ f0: 85, f1: 52, dur: 1.7, gain: 0.8, formant: 600, rasp: 24, pos }),
+  snarl: (pos) => animalVoice({ f0: 150, f1: 95, dur: 0.9, gain: 0.55, formant: 900, rasp: 31, pos }),
+  scream(kind) {
+    const bear = kind === 'bear';
+    animalVoice(bear ? { f0: 170, f1: 70, dur: 1.9, gain: 1.5, formant: 1500, rasp: 29 } : { f0: 420, f1: 190, dur: 1.6, gain: 1.4, formant: 3200, rasp: 43 });
+    animalVoice({ f0: bear ? 80 : 130, f1: 55, dur: 1.8, gain: 1.1, formant: 700, rasp: 21 });
+    noise({ freq: bear ? 1400 : 2800, to: 500, type: 'bandpass', dur: 1.3, gain: 1, wet: 0.6 });
+    tone({ freq: 90, to: 30, dur: 0.6, gain: 1.4 });
+  },
 };
+
+/* ---------- ambience ---------- */
+function bird() {
+  const a = Math.random() * 6.28, r = 8 + Math.random() * 25, l = ctx.listener;
+  const pos = { x: (l.positionX?.value || 0) + Math.cos(a) * r, y: 6, z: (l.positionZ?.value || 0) + Math.sin(a) * r };
+  const song = (Math.random() * 3) | 0, base = 1900 + Math.random() * 1400, g = 0.16;
+  if (song === 0) for (let i = 0; i < 3 + Math.random() * 4; i++) tone({ freq: base, to: base * 1.5, dur: 0.08, attack: 0.015, gain: g, delay: i * 0.13, pos, wet: 0.5 });
+  else if (song === 1) for (const [d, f] of [[0, 1.3], [0.3, 1]]) tone({ freq: base * f, to: base * f * 0.93, dur: 0.26, attack: 0.04, gain: g, delay: d, pos, wet: 0.5 });
+  else for (let i = 0; i < 9; i++) tone({ freq: base * (i % 2 ? 1.25 : 1), to: base * 1.1, dur: 0.05, attack: 0.01, gain: g * 0.7, delay: i * 0.055, pos, wet: 0.5 });
+}
+export function startAmbient(night) {
+  stopAmbient();
+  if (!ctx) return;
+  const nodes = [], timers = [];
+  const run = (n) => { n.start(); nodes.push(n); return n; };
+  // wind
+  const wind = new AudioBufferSourceNode(ctx, { buffer: brownBuf, loop: true });
+  const lp = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: night ? 300 : 500 });
+  const wg = new GainNode(ctx, { gain: night ? 0.07 : 0.11 });
+  wind.connect(lp).connect(wg).connect(master); run(wind);
+  run(new OscillatorNode(ctx, { frequency: 0.09 })).connect(new GainNode(ctx, { gain: 0.045 })).connect(wg.gain);
+  if (night) {
+    // cricket chorus: each voice is a high tone chopped into chirps
+    for (const [freq, pulse, gate, pan] of [[4200, 31, 1.3, -0.8], [3700, 27, 0.9, 0.7], [4650, 38, 0.6, 0.1]]) {
+      const amp = new GainNode(ctx, { gain: 0.006 }), chop = new GainNode(ctx, { gain: 0.006 });
+      const p = new StereoPannerNode(ctx, { pan });
+      run(new OscillatorNode(ctx, { frequency: freq })).connect(amp).connect(p).connect(master);
+      run(new OscillatorNode(ctx, { frequency: pulse })).connect(chop).connect(amp.gain);
+      const slow = new GainNode(ctx, { gain: 0.005 });
+      run(new OscillatorNode(ctx, { type: 'square', frequency: gate })).connect(slow).connect(amp.gain);
+    }
+    // the odd owl
+    timers.push(setInterval(() => { if (ctx.state === 'running' && Math.random() < 0.3) for (const d of [0, 0.55, 0.85]) tone({ freq: 390, to: 340, dur: 0.35, attack: 0.08, gain: 0.07, delay: d, wet: 0.9 }); }, 5000));
+  } else {
+    timers.push(setInterval(() => { if (ctx.state === 'running' && Math.random() < 0.65) bird(); }, 900));
+  }
+  ambient = () => { nodes.forEach((n) => n.stop()); timers.forEach(clearInterval); wg.disconnect(); };
+}
+export function stopAmbient() { ambient?.(); ambient = null; }
