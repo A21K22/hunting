@@ -36,7 +36,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 30';
+const VERSION = 'Version 31';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION}</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p><p class="small">Colt revolver model by Dan (solidmodelsproject), CC BY 4.0, textures resized</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -382,7 +382,8 @@ function eyeshine(a) {
     const m = new THREE.SpriteMaterial({ map: eyeMap, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     a.eyes = [new THREE.Sprite(m), new THREE.Sprite(m)];
     a.eyes.forEach((e) => G.world.scene.add(e));
-    a.obj.traverse((o) => { if (o.name.startsWith('DEF-head')) a.head = o; });
+    a.sockets = [];
+    a.obj.traverse((o) => { if (o.name.startsWith('DEF-head')) a.head = o; if (/^DEF-eye/.test(o.name)) a.sockets.push(o); });
   }
   const at = a.head ? a.head.getWorldPosition(new THREE.Vector3()) : a.obj.localToWorld(new THREE.Vector3(0, 1.1, 1.1));
   const toCam = camera.position.clone().sub(at), d = toCam.length();
@@ -394,8 +395,10 @@ function eyeshine(a) {
   const side = new THREE.Vector3(face.z, 0, -face.x);
   a.eyes.forEach((e, i) => {
     e.visible = on;
-    e.position.copy(at).addScaledVector(toCam, 0.45).addScaledVector(side, i ? 0.09 : -0.09);
-    e.scale.setScalar(0.05 + d * 0.0025);
+    // sit on the model's own eyeballs; the stand-in tiger has none, so guess from its head
+    if (a.sockets.length === 2) a.sockets[i].getWorldPosition(e.position).addScaledVector(toCam, 0.07);
+    else e.position.copy(at).addScaledVector(toCam, 0.45).addScaledVector(side, i ? 0.09 : -0.09);
+    e.scale.setScalar(0.035 + d * 0.0022);
   });
 }
 

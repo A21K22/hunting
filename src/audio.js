@@ -277,11 +277,14 @@ export const sfx = {
   // something walking through long grass: two footfalls, each a swish of blades
   // dragging past with dry stalks snapping inside it and a soft paw landing under it
   rustle: (pos) => {
-    if (recorded.rustle) return call('rustle', { gain: 0.6, pos });
+    // far off it is faint and dull; it only gets loud and crisp once the thing is close
+    const l = ctx?.listener, d = l ? Math.hypot(pos.x - (l.positionX?.value ?? 0), pos.z - (l.positionZ?.value ?? 0)) : 0;
+    const near = Math.min(1, Math.max(0, (34 - d) / 29)), loud = 0.08 + 0.92 * near * near, crisp = 0.45 + 0.55 * near;
+    if (recorded.rustle) return call('rustle', { gain: 0.6 * loud, pos });
     for (const at of [0, 0.34 + Math.random() * 0.08]) {
-      noise({ freq: 5200, to: 1900, type: 'bandpass', q: 0.8, dur: 0.3, attack: 0.1, gain: 0.3, pos, delay: at });
-      noise({ freq: 160, dur: 0.12, attack: 0.01, gain: 0.3, brown: true, pos, delay: at + 0.14 });
-      for (let i = 0; i < 16; i++) noise({ freq: 2600 + Math.random() * 3800, type: 'bandpass', q: 2.5, dur: 0.008 + Math.random() * 0.018, attack: 0.001, gain: 0.16 + Math.random() * 0.34, pos, delay: at + 0.03 + Math.random() * 0.24 });
+      noise({ freq: 5200 * crisp, to: 1900 * crisp, type: 'bandpass', q: 0.8, dur: 0.3, attack: 0.1, gain: 0.3 * loud, pos, delay: at });
+      noise({ freq: 160, dur: 0.12, attack: 0.01, gain: 0.3 * loud, brown: true, pos, delay: at + 0.14 });
+      for (let i = 0; i < 16; i++) noise({ freq: (2600 + Math.random() * 3800) * crisp, type: 'bandpass', q: 2.5, dur: 0.008 + Math.random() * 0.018, attack: 0.001, gain: (0.16 + Math.random() * 0.34) * loud, pos, delay: at + 0.03 + Math.random() * 0.24 });
     }
   },
   stomp: (pos) => { tone({ freq: 75, to: 35, dur: 0.3, gain: 1.6, pos }); noise({ freq: 220, dur: 0.35, gain: 1.2, brown: true, pos }); noise({ freq: 1800, type: 'bandpass', dur: 0.14, gain: 0.25, pos }); },

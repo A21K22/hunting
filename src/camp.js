@@ -288,20 +288,25 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
     const show = () => hint(`Pocket your shells in firing order (${pick.shells.length}/6)` + (pick.shells.length ? `\n${pick.shells.map((s) => s === 'slug' ? 'SLUG' : 'BUCK').join('  ')}` : ''));
     show();
     for (const [type, x, text] of [['buck', -0.36, 'Buckshot'], ['slug', 0.36, 'Slug']]) {
-      // a few standing on the table to take from
-      const pile = new THREE.Group();
-      for (const [dx, dz] of [[0, 0], [0.09, -0.03], [-0.085, -0.045], [0.04, -0.09], [-0.035, 0.07]]) { const s = shellMesh(type); s.position.set(dx, 0, dz); s.rotation.y = dx * 20; pile.add(s); }
+      // six standing on the table; each one you take is gone from it
+      const pile = new THREE.Group(), left = [];
+      for (const [dx, dz] of [[-0.09, -0.05], [0, -0.05], [0.09, -0.05], [-0.09, 0.05], [0, 0.05], [0.09, 0.05]]) { const s = shellMesh(type); s.position.set(dx, 0, dz); s.rotation.y = dx * 20; pile.add(s); left.push(s); }
       item(pile, [x, 0.8, -0.62], text, () => {
-        if (pick.shells.length >= 6) return;
+        if (pick.shells.length >= 6 || !left.length) return;
         pick.shells.push(type); sfx.pocket(); show();
-        const s = shellMesh(type); s.scale.setScalar(0.75); camera.add(s); shine(s, 0.25);
-        camera.updateMatrixWorld();
-        const from = camera.worldToLocal(new THREE.Vector3(x, 0.83, -0.55));
-        const aim = (Math.random() - 0.5) * 0.14;
-        tween(0.6, (k) => {
+        const taken = left.pop(); // front row goes first
+        camera.updateMatrixWorld(); scene.updateMatrixWorld();
+        const from = camera.worldToLocal(taken.getWorldPosition(new THREE.Vector3()));
+        taken.visible = false;
+        const s = shellMesh(type); camera.add(s); shine(s, 0.25); s.position.copy(from);
+        const aim = (Math.random() - 0.5) * 0.08;
+        // carried over the mouth of the pocket, then dropped in to rest on the bottom of it
+        const over = -0.09, rest = -0.315, deep = -0.65;
+        tween(0.65, (k) => {
           const a = ease(k / 0.7), drop = ease((k - 0.7) / 0.3);
-          s.position.set(from.x + (aim * 0.6 - from.x) * a, from.y + (-0.14 - from.y) * a + Math.sin(a * Math.PI) * 0.1 - drop * 0.17, from.z + (-0.63 - from.z) * a);
-          s.rotation.set(a * 0.3, 0, a * Math.PI + aim);
+          s.position.set(from.x + (aim - from.x) * a, from.y + (over - from.y) * a + Math.sin(a * Math.PI) * 0.1 + (rest - over) * drop, from.z + (deep - from.z) * a);
+          s.rotation.z = Math.sin(a * Math.PI) * 1.1;
+          s.scale.setScalar(1 - 0.25 * a);
         }, () => { camera.remove(s); pouch.position.y = -0.17; });
         tween(0.2, (k) => { pouch.position.y = -0.17 - Math.sin(k * Math.PI) * 0.012; }, null, 0.45);
         if (pick.shells.length === 6) {
