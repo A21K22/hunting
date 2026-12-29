@@ -36,8 +36,8 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 27';
-document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION}</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
+const VERSION = 'Version 28';
+document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION}</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p><p class="small">Colt revolver model by Dan (solidmodelsproject), CC BY 4.0, textures resized</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
 document.head.append(style);
@@ -135,7 +135,7 @@ function randomSpot(min, max) {
 function equip(world, night, pick) {
   camera.clear();
   const gun = makeGun(pick.gun, pick.attach);
-  const rest = pick.gun === 'colt' ? new THREE.Vector3(0.16, -0.14, -0.42) : new THREE.Vector3(0.19, -0.19, -0.46);
+  const rest = pick.gun === 'colt' ? new THREE.Vector3(0.14, -0.115, -0.43) : new THREE.Vector3(0.19, -0.19, -0.46);
   gun.position.copy(rest);
   let flare = null;
   if (night) { flare = muzzleFlare(); flare.position.copy(gun.userData.muzzle); flare.position.z -= 0.04; gun.add(flare); }

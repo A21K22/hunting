@@ -110,12 +110,37 @@ const BUILD = {
   },
 };
 
+// Seat the downloaded revolver where the stand-in sat, and give its cylinder and hammer
+// pivots of their own so the game can turn them.
+function rigColt(gun, model) {
+  const cyl = model.getObjectByName('cylinder'), ham = model.getObjectByName('hammer');
+  if (!cyl || !ham) return;
+  gun.updateMatrixWorld(true);
+  const axis = cyl.getWorldPosition(new THREE.Vector3());
+  model.position.add(new THREE.Vector3(-axis.x, 0.022 - axis.y, -0.247 - new THREE.Box3().setFromObject(model).min.z));
+  gun.updateMatrixWorld(true);
+  for (const part of [cyl, ham]) {
+    const pivot = new THREE.Group(), name = part.name;
+    part.getWorldPosition(pivot.position);
+    gun.add(pivot);
+    gun.updateMatrixWorld(true);
+    pivot.attach(part);
+    pivot.name = name; part.name = `${name}Mesh`;
+  }
+  gun.userData.muzzle = new THREE.Vector3(0, 0.037, -0.247);
+  // its blued steel is almost black as shipped: lift it so the shape reads in the hand
+  gun.traverse((o) => { if (o.isMesh && !o.material.userData.lifted) { o.material = o.material.clone(); o.material.color.multiplyScalar(1.9); o.material.userData.lifted = true; } });
+  const all = new THREE.Box3().setFromObject(gun);
+  gun.userData.mid = (all.min.z + all.max.z) / 2;
+}
+
 export function makeGun(kind, attach) {
   const g = new THREE.Group();
   const model = getModel(kind);
   if (model) {
     model.rotation.y = Math.PI; g.add(model);
     if (kind === 'remington') g.userData.rifle = rigRifle(g, model);
+    if (kind === 'colt') rigColt(g, model);
   } else BUILD[kind](g);
   if (attach === 'bayonet') {
     const blade = part(g, new THREE.ConeGeometry(0.018, 0.3, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd0d6dc, metalness: 1, roughness: 0.18 }), 0, -0.002, -0.72);

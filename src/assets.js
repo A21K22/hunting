@@ -11,7 +11,7 @@ export const MODELS = {
   bear:    { size: 2.2, turn: 0 },
   tiger:   { size: 2.6, turn: 0 },
   remington: { size: 1.1, turn: 0 },
-  colt:    { size: 0.33, turn: 0 },
+  colt:    { size: 0.36, turn: 0 },
   shotgun: { size: 1.05, turn: 0 },
 };
 

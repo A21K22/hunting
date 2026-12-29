@@ -30,7 +30,7 @@ export function initAudio() {
       echo.connect(delay).connect(lp).connect(gain);
       gain.connect(master); gain.connect(reverb);
     }
-    for (const name of ['sigh', 'tiger', 'bear', 'growl', 'pump', 'bolt', 'spin']) {
+    for (const name of ['sigh', 'tiger', 'bear', 'growl', 'pump', 'spin', 'boltopen', 'boltclose', 'rifle', 'colt']) {
       fetch(`sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
         .then((b) => ctx.decodeAudioData(b)).then((b) => { recorded[name] = b; }).catch(() => {});
     }
@@ -208,6 +208,9 @@ function call(name, opts) {
 export const sfx = {
   shot(kind) {
     if (!ctx) return;
+    // the rifle and revolver have recordings; the shotgun keeps its own blast
+    const take = recorded[{ remington: 'rifle', colt: 'colt' }[kind]];
+    if (take) { play(take, { gain: 1.2, wet: 0.35 }); return; }
     const shape = {
       remington: { boom: 78, body: 11, bright: 0.95, drive: 3.2 },
       colt: { boom: 125, body: 19, bright: 0.8, drive: 2.6 },
@@ -222,8 +225,12 @@ export const sfx = {
   // working the action, which is different on every gun
   prime(kind) {
     if (!ctx) return;
-    const take = recorded[{ colt: 'spin', shotgun: 'pump', remington: 'bolt' }[kind]];
-    if (take) { play(take, { gain: 0.9 }); return; }
+    const take = recorded[{ colt: 'spin', shotgun: 'pump', remington: 'boltopen' }[kind]];
+    if (take) {
+      play(take, { gain: 0.9 });
+      if (kind === 'remington' && recorded.boltclose) play(recorded.boltclose, { gain: 0.9, delay: 0.35 });
+      return;
+    }
     if (kind === 'colt') { // hammer back: the cylinder turns, then locks
       play(tick(), { gain: 0.35 }); play(scrape('turn', 0.09, 1500, 2200), { gain: 0.14, delay: 0.04 });
       play(tick(), { gain: 0.45, delay: 0.14, rate: 0.85 }); play(latch(), { gain: 0.55, delay: 0.24 });
@@ -238,10 +245,14 @@ export const sfx = {
     }
   },
   // one stage of the rifle bolt, timed to the animation
-  bolt(stage, action) {
+  bolt(stage) {
     if (!ctx) return;
-    // a recording covers the whole cycle, so it plays once as the handle lifts
-    if (recorded.bolt && (action === 'cycle' || action === 'show')) { if (stage === 'up') play(recorded.bolt, { gain: 0.9 }); return; }
+    // recordings: one for pulling the bolt back, one for driving it home
+    if (recorded.boltopen && recorded.boltclose && stage !== 'round') {
+      if (stage === 'back') play(recorded.boltopen, { gain: 0.9 });
+      else if (stage === 'forward') play(recorded.boltclose, { gain: 0.9 });
+      return;
+    }
     if (stage === 'up') { play(tick(), { gain: 0.3 }); play(latch(), { gain: 0.4, delay: 0.1 }); }
     else if (stage === 'back') play(scrape('boltBack', 0.14, 1900, 1100), { gain: 0.45, delay: 0.02 });
     else if (stage === 'stop') { play(knock(), { gain: 0.5 }); play(latch(), { gain: 0.2 }); drop(0.38); }
