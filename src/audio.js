@@ -30,7 +30,7 @@ export function initAudio() {
       echo.connect(delay).connect(lp).connect(gain);
       gain.connect(master); gain.connect(reverb);
     }
-    for (const name of ['sigh', 'tiger', 'bear', 'growl', 'pump', 'spin', 'boltopen', 'boltclose', 'rifle', 'colt']) {
+    for (const name of ['sigh', 'tiger', 'bear', 'growl', 'pump', 'spin', 'boltopen', 'boltclose', 'rifle', 'colt', 'rustle']) {
       fetch(`sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
         .then((b) => ctx.decodeAudioData(b)).then((b) => { recorded[name] = b; }).catch(() => {});
     }
@@ -274,7 +274,16 @@ export const sfx = {
   step: (crawl) => noise(crawl
     ? { freq: 900, type: 'bandpass', dur: 0.3, gain: 0.12, attack: 0.08 }
     : { freq: 420, dur: 0.14, gain: 0.35, brown: true, attack: 0.01 }),
-  rustle: (pos) => { for (let i = 0; i < 4; i++) noise({ freq: 2200 + Math.random() * 1200, type: 'bandpass', q: 0.6, dur: 0.22, attack: 0.05, gain: 0.32, pos, delay: i * 0.09 }); },
+  // something walking through long grass: two footfalls, each a swish of blades
+  // dragging past with dry stalks snapping inside it and a soft paw landing under it
+  rustle: (pos) => {
+    if (recorded.rustle) return call('rustle', { gain: 0.6, pos });
+    for (const at of [0, 0.34 + Math.random() * 0.08]) {
+      noise({ freq: 5200, to: 1900, type: 'bandpass', q: 0.8, dur: 0.3, attack: 0.1, gain: 0.3, pos, delay: at });
+      noise({ freq: 160, dur: 0.12, attack: 0.01, gain: 0.3, brown: true, pos, delay: at + 0.14 });
+      for (let i = 0; i < 16; i++) noise({ freq: 2600 + Math.random() * 3800, type: 'bandpass', q: 2.5, dur: 0.008 + Math.random() * 0.018, attack: 0.001, gain: 0.16 + Math.random() * 0.34, pos, delay: at + 0.03 + Math.random() * 0.24 });
+    }
+  },
   stomp: (pos) => { tone({ freq: 75, to: 35, dur: 0.3, gain: 1.6, pos }); noise({ freq: 220, dur: 0.35, gain: 1.2, brown: true, pos }); noise({ freq: 1800, type: 'bandpass', dur: 0.14, gain: 0.25, pos }); },
   // the bear muttering to itself before it has made up its mind
   growl: (pos) => (recorded.growl ? call('growl', { gain: 0.9, pos }) : sfx.roar(pos)),
