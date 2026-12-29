@@ -224,7 +224,7 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
   /* ----- stages ----- */
   function tagStage() {
     hint(`${name}, take a tag for the animal you want to hunt`);
-    [['deer', 'DEER', 1, 'Deer: 1'], ['rabbit', 'RABBIT', 2, 'Rabbits: 2'], ['turkey', 'TURKEY', 3, 'Turkeys: 3']].forEach(([kind, title, n, text], i) => {
+    [['deer', 'DEER', 3, 'Deer: 3'], ['rabbit', 'RABBIT', 5, 'Rabbits: 5'], ['turkey', 'TURKEY', 5, 'Turkeys: 5']].forEach(([kind, title, n, text], i) => {
       const t = tag(title, n, ART[kind]);
       t.rotation.set(-Math.PI / 2 + 0.3, 0, [0.09, -0.04, -0.11][i]);
       t.position.y = 0.07;

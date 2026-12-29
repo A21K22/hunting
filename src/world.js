@@ -143,13 +143,17 @@ export function buildWorld(night, bare = false) {
   }
   blade.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
   blade.computeVertexNormals();
+  if (!night) for (let i = 0; i < bp.count; i++) { blade.attributes.normal.setXYZ(i, 0, 1, 0); const h = bp.getY(i) / 0.55, v = 0.6 + h * 0.6; blade.attributes.color.setXYZ(i, v, v, v * 0.85); }
   const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   grassMat.onBeforeCompile = (s) => {
     s.uniforms.uTime = wind;
+    // both sides of a daytime blade keep the upward normal, so neither side turns black
+    if (!night) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
     s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>
        transformed.x += sin(uTime*1.7 + instanceMatrix[3].x*0.6 + instanceMatrix[3].z*0.4) * position.y*position.y*0.3;`);
   };
+  grassMat.customProgramCacheKey = () => (night ? 'blade-night' : 'blade-day');
   const m = new THREE.Object3D(), col = new THREE.Color();
   const tufts = [];
   let clumpX = 0, clumpZ = 0;
@@ -163,7 +167,8 @@ export function buildWorld(night, bare = false) {
     list.forEach(([x, z, rx, ry, rz, s, h, l], i) => {
       m.position.set(x, height(x, z), z); m.rotation.set(rx, ry, rz); m.scale.setScalar(s);
       m.updateMatrix(); grass.setMatrixAt(i, m.matrix);
-      grass.setColorAt(i, col.setHSL(0.19 + h * 0.07, 0.42, 0.22 + l * 0.12));
+      if (night) col.setHSL(0.19 + h * 0.07, 0.42, 0.22 + l * 0.12); else col.setHSL(0.14 + h * 0.09, 0.42, 0.34 + l * 0.16);
+      grass.setColorAt(i, col);
     });
     grass.receiveShadow = true;
     chunks[c].turf.add(grass);
@@ -215,7 +220,7 @@ export function buildWorld(night, bare = false) {
     rocks.castShadow = rocks.receiveShadow = true;
     chunks[c].solid.add(rocks);
   });
-  const soil = groundMaterial(spots, stones, height, SIZE);
+  const soil = groundMaterial(spots, stones, height, SIZE, !night);
   ground.forEach((g) => { g.material = soil; });
 
   const follow = night ? () => {} : (pos) => {

@@ -36,7 +36,7 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 31';
+const VERSION = 'Version 32';
 document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION}</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p><p class="small">Colt revolver model by Dan (solidmodelsproject), CC BY 4.0, textures resized</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
@@ -179,7 +179,7 @@ function startHunt() {
     animals.push(new Animal('bear', world.scene, Math.cos(a) * 34, Math.sin(a) * 34));
     animals.push(new Animal('tiger', world.scene, Math.cos(a + 2.4) * 34, Math.sin(a + 2.4) * 34));
   } else {
-    const count = { deer: 3, rabbit: 18, turkey: 16 }[pick.animal];
+    const count = { deer: 6, rabbit: 18, turkey: 16 }[pick.animal];
     for (let i = 0; i < count; i++) {
       if (pick.animal === 'deer') spawn('deer', i ? 30 : 24, i ? 60 : 30);
       else if (pick.animal === 'turkey' && i % 4) { // turkeys keep in small flocks
@@ -194,7 +194,7 @@ function startHunt() {
 
   Object.assign(G, {
     state: 'play', world, scene: world.scene, ...gear, flareT: 0, shake: 0, fear: 0, surge: 0, animals, night,
-    weapon: new Weapon(pick.gun, pick.shells), goal: { deer: 1, rabbit: 2, turkey: 3 }[pick.animal] || 2,
+    weapon: new Weapon(pick.gun, pick.shells), goal: { deer: 3, rabbit: 5, turkey: 5 }[pick.animal] || 2,
     kills: 0, time: 0, scope: false, recoil: 0, work: 0, msgT: 0, stepT: 0, cricketT: 1,
     act: null, beatT: 1, stabT: 0, stabUsed: false,
   });

@@ -35,6 +35,16 @@ function blobs(g, s, rnd, wrap, base, colours, n, min, max, squash = 1) {
     wrap(rnd() * s, rnd() * s, r, (x, y) => { g.beginPath(); g.ellipse(x, y, r, r * squash, a, 0, 6.29); g.fill(); });
   }
 }
+const meadow = () => tile((g, s, rnd, wrap) => {
+  blobs(g, s, rnd, wrap, '#6d7040', ['#666a3a', '#747644', '#6a6c3c', '#77713f'], 500, 10, 40);
+  g.lineCap = 'round';
+  for (let i = 0; i < 11000; i++) {
+    const lean = (rnd() - 0.5) * 9, len = 4 + rnd() * 9;
+    g.lineWidth = 0.8 + rnd() * 1.1;
+    g.strokeStyle = ['#8a8c4e', '#9c9858', '#585e31', '#b0a466', '#747d40', '#62683a'][(rnd() * 6) | 0];
+    wrap(rnd() * s, rnd() * s, 16, (x, y) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + lean, y - len); g.stroke(); });
+  }
+});
 const textures = () => ({
   dirt: tile((g, s, rnd, wrap) => {
     blobs(g, s, rnd, wrap, '#6a5238', ['#5a442d', '#76603f', '#63492f'], 500, 6, 30);
@@ -72,7 +82,7 @@ const textures = () => ({
 });
 
 // where each material goes: needles under trees, stone round rocks and on slopes, bare dirt in patches
-function controlMap(trees, rocks, height, SPAN) {
+function controlMap(trees, rocks, height, SPAN, day) {
   const data = new Uint8Array(MAP * MAP * 4), litter = new Float32Array(MAP * MAP), stone = new Float32Array(MAP * MAP);
   const texel = SPAN / MAP;
   const stamp = (field, x, z, radius) => {
@@ -88,9 +98,9 @@ function controlMap(trees, rocks, height, SPAN) {
     const k = j * MAP + i, x = i * texel - SPAN / 2, z = j * texel - SPAN / 2;
     const slope = Math.hypot(height(x + 1, z) - height(x - 1, z), height(x, z + 1) - height(x, z - 1)) / 2;
     const bare = THREE.MathUtils.smoothstep(fbm(x, z, 0.09, SPAN), 0.46, 0.66);
-    const rock = Math.min(1, stone[k] * fbm(x, z, 0.9, SPAN) * 1.6 + THREE.MathUtils.smoothstep(slope, 0.13, 0.2) * bare);
+    const rock = Math.min(1, stone[k] * fbm(x, z, 0.9, SPAN) * 1.6 + THREE.MathUtils.smoothstep(slope, 0.13, 0.2) * bare) * (day ? 0.3 : 1);
     const lit = Math.min(1 - rock, litter[k] * (0.4 + fbm(x, z, 0.6, SPAN)));
-    const dirt = (1 - rock - lit) * bare;
+    const dirt = (1 - rock - lit) * bare * (day ? 0.75 : 1);
     data.set([(1 - rock - lit - dirt) * 255, lit * 255, rock * 255, 255], k * 4);
   }
   const t = new THREE.DataTexture(data, MAP, MAP);
@@ -99,10 +109,11 @@ function controlMap(trees, rocks, height, SPAN) {
 }
 
 let cache;
-export function groundMaterial(trees, rocks, height, span) {
-  const tex = (cache ||= textures());
+export function groundMaterial(trees, rocks, height, span, day) {
+  const tex = { ...(cache ||= textures()) };
+  if (day) tex.grass = (cache.meadow ||= meadow());
   const material = new THREE.MeshStandardMaterial({ map: tex.dirt, roughness: 1 });
-  const control = controlMap(trees, rocks, height, span);
+  const control = controlMap(trees, rocks, height, span, day);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uControl: { value: control }, uGrass: { value: tex.grass }, uLitter: { value: tex.litter }, uRock: { value: tex.rock } });
     shader.vertexShader = 'varying vec2 vGround;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position.xz;');
@@ -121,7 +132,11 @@ vec3 ground(sampler2D t, float size) {
   float top = max(max(b.r, b.g), max(b.b, b.a)) - 0.18;
   b = max(b - top, 0.0); b /= dot(b, vec4(1.0));
   diffuseColor.rgb *= cGrass * b.r + cLitter * b.g + cRock * b.b + cDirt * b.a;
+  ${day ? `vec2 q = vGround * 6.28318 / ${span.toFixed(1)};
+  float sweep = sin(q.x * 5.0 + 2.0 * sin(q.y * 3.0)) * sin(q.y * 7.0 + 2.0 * sin(q.x * 4.0));
+  diffuseColor.rgb *= mix(vec3(0.86, 0.95, 0.9), vec3(1.2, 1.08, 0.88), smoothstep(-0.7, 0.7, sweep));` : ''}
 `);
   };
+  material.customProgramCacheKey = () => (day ? 'meadow' : 'ground');
   return material;
 }
