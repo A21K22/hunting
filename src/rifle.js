@@ -98,7 +98,7 @@ export function playRifle(rig, act, dt, sound) {
   while (act.next < act.events.length && act.events[act.next][0] <= t) {
     const what = act.events[act.next++][1];
     if (what === 'eject') act.ejected = t;
-    else sound(what);
+    else sound(what, act.name);
   }
   const lift = act.lift(t), back = act.back(t);
   rig.turn.rotation.z = lift * LIFT;

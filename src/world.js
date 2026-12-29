@@ -48,7 +48,8 @@ const speckle = (base, colors, n) => (g, s) => {
   }
 };
 
-export function buildWorld(night) {
+// bare: just the field, with no trees or rocks (the tutorial)
+export function buildWorld(night, bare = false) {
   seed = 7;
   const scene = new THREE.Scene();
   const trunks = [];
@@ -171,7 +172,7 @@ export function buildWorld(night) {
 
   // trees
   const spots = [];
-  while (spots.length < (night ? 350 : 215)) {
+  while (spots.length < (bare ? 0 : night ? 350 : 215)) {
     const x = (rnd() - 0.5) * SIZE, z = (rnd() - 0.5) * SIZE;
     if (Math.hypot(x, z) > 9) spots.push([x, z, 0.7 + rnd() * 0.8]);
   }
@@ -203,7 +204,7 @@ export function buildWorld(night) {
   rock.computeVertexNormals();
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6b6a63, roughness: 0.95, map: bark });
   const stones = [];
-  for (let i = 0; i < 100; i++) stones.push([(rnd() - 0.5) * SIZE, (rnd() - 0.5) * SIZE, 0.15 + rnd() * 0.6, rnd(), rnd() * 6, rnd()]);
+  for (let i = 0; i < (bare ? 0 : 100); i++) stones.push([(rnd() - 0.5) * SIZE, (rnd() - 0.5) * SIZE, 0.15 + rnd() * 0.6, rnd(), rnd() * 6, rnd()]);
   split(stones).forEach((list, c) => {
     if (!list.length) return;
     const rocks = new THREE.InstancedMesh(rock, stoneMat, list.length);

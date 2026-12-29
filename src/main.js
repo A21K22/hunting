@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadModels } from './assets.js';
 import { buildWorld, height, BOUND, wrapD } from './world.js';
+import { createTutorial } from './tutorial.js';
 import { makeCamp } from './camp.js';
 import { skyLight, makeRays } from './effects.js';
 import { Bullets, groundHit } from './ballistics.js';
@@ -35,8 +36,8 @@ function shine(root, amount, map = envMap) {
 }
 const loaded = loadModels();
 // version tag, so you can tell which build is live
-const VERSION = 'Version 25';
-document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION} · E sprint on/off · C crawl (daylight)</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
+const VERSION = 'Version 27';
+document.getElementById('menu').insertAdjacentHTML('beforeend', `<p class="small">${VERSION}</p><p class="small">Bear model by WildMesh 3D, CC BY 4.0</p><p class="small">Siberian tiger by Animal Animator (animalanimator.com), CC BY 4.0, simplified</p><p class="small">Kar98k model by ARIA, CC BY 4.0</p>`);
 const style = document.createElement('style');
 style.textContent = '#marks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:slam .35s ease-out}@keyframes slam{from{transform:scale(1.5);opacity:0}}#end>h2,#end>p,#end>button{position:relative;z-index:1;text-shadow:0 2px 8px #000}#end.mauled{justify-content:flex-end;padding-bottom:6vh;gap:12px;background:radial-gradient(#3b3530,#050404)}';
 document.head.append(style);
@@ -70,6 +71,11 @@ document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('clic
   $('menu').classList.add('hidden');
   startCamp(b.dataset.mode);
 }));
+$('tutorial').addEventListener('click', async () => {
+  initAudio(); await loaded;
+  $('menu').classList.add('hidden');
+  startTutorial();
+});
 $('again').addEventListener('click', () => location.reload());
 
 /* ---------- Camp: choose gear by clicking real objects (see camp.js) ---------- */
@@ -79,17 +85,55 @@ function startCamp(mode) {
 }
 function hint(t) { $('hint').textContent = t; $('hint').classList.toggle('hidden', !t); }
 
+/* ---------- Tutorial: an open field and one step at a time (see tutorial.js) ---------- */
+const can = (what) => !G.allow || G.allow.has(what);
+function startTutorial() {
+  G = { mode: 'day', pick: { gun: 'remington' } };
+  const enterField = (night) => {
+    const world = buildWorld(night, true);
+    // a little extra moonlight so the lesson can be seen
+    if (night) world.scene.add(new THREE.HemisphereLight(0x8aa4d8, 0x2a3440, 1.5));
+    Object.assign(G, { world, scene: world.scene, night, animals: [] });
+    bullets = new Bullets();
+    stopAmbient(); startAmbient(night);
+    renderer.toneMappingExposure = night ? 0.8 : 0.55;
+  };
+  const hold = (gun, attach) => {
+    G.pick = { gun, attach };
+    Object.assign(G, equip(G.world, G.night, G.pick), { weapon: new Weapon(gun, Array(6).fill('buck')), act: null, work: 0, recoil: 0, shake: 0, flareT: 0 });
+  };
+  Object.assign(G, { kills: 0, goal: Infinity, time: 0, scope: false, msgT: 0, stepT: 0, cricketT: 1, stabT: 0, stabUsed: false, beatT: 1, surge: 0, fear: 0 });
+  player.pos.set(0, height(0, 0), 0); player.yaw = 0; player.pitch = 0; player.crawl = false; player.sprint = false; player.eye = 1.68;
+  camera.fov = 70; camera.updateProjectionMatrix();
+  enterField(false);
+  hold('remington');
+  G.tutorial = createTutorial({
+    G, player, equip: hold, night: () => { enterField(true); player.crawl = false; player.sprint = false; },
+    ammo: (mag, spare = 0) => { Object.assign(G.weapon, { mag, spare, ready: true }); },
+    stand: (kind, dist, turn) => {
+      G.animals.forEach((a) => G.scene.remove(a.obj));
+      player.pos.y = height(0, 0);
+      const a = new Animal(kind, G.scene, 0, dist);
+      a.obj.rotation.y = turn;
+      G.animals = [a];
+      return a;
+    },
+  });
+  $('msg').textContent = ''; $('hud').classList.remove('hidden');
+  G.state = 'play';
+  G.tutorial.start();
+  lock();
+}
+
 /* ---------- Hunt ---------- */
 function randomSpot(min, max) {
   const a = Math.random() * 6.28, r = min + Math.random() * (max - min);
   return [Math.cos(a) * r, Math.sin(a) * r];
 }
 
-function startHunt() {
-  const { mode, pick } = G;
-  const night = mode === 'night';
-  G.camp.dispose(); document.body.style.cursor = 'default'; hint('');
-  const world = buildWorld(night);
+// put a gun (and at night its knife or flashlight) in your hands
+function equip(world, night, pick) {
+  camera.clear();
   const gun = makeGun(pick.gun, pick.attach);
   const rest = pick.gun === 'colt' ? new THREE.Vector3(0.16, -0.14, -0.42) : new THREE.Vector3(0.19, -0.19, -0.46);
   gun.position.copy(rest);
@@ -109,8 +153,18 @@ function startHunt() {
   }
   // faint fill so the gun stays visible
   if (night) { const f = new THREE.PointLight(0x8899bb, pick.attach === 'bayonet' ? 0.5 : 0.12, 2); f.position.set(0, 0.2, 0); camera.add(f); }
-  if (pick.attach === 'bayonet') { world.scene.fog.density = 0.035; world.scene.add(new THREE.HemisphereLight(0x52709f, 0x0a0d12, 0.35)); }
   const muzzle = new THREE.PointLight(0xffb45a, 0, 25); muzzle.position.set(0.15, -0.1, -1.2); camera.add(muzzle);
+
+  return { gun, rest, flash, muzzle, flare };
+}
+
+function startHunt() {
+  const { mode, pick } = G;
+  const night = mode === 'night';
+  G.camp.dispose(); document.body.style.cursor = 'default'; hint('');
+  const world = buildWorld(night);
+  const gear = equip(world, night, pick);
+  if (pick.attach === 'bayonet') { world.scene.fog.density = 0.035; world.scene.add(new THREE.HemisphereLight(0x52709f, 0x0a0d12, 0.35)); }
 
   bullets = new Bullets();
   player.pos.set(0, height(0, 0), 0); player.yaw = 0; player.pitch = 0; player.crawl = false; player.sprint = false; player.eye = 1.68;
@@ -139,7 +193,7 @@ function startHunt() {
   }
 
   Object.assign(G, {
-    state: 'play', world, scene: world.scene, gun, rest, flash, muzzle, flare, flareT: 0, shake: 0, fear: 0, surge: 0, animals, night,
+    state: 'play', world, scene: world.scene, ...gear, flareT: 0, shake: 0, fear: 0, surge: 0, animals, night,
     weapon: new Weapon(pick.gun, pick.shells), goal: { deer: 1, rabbit: 2, turkey: 3 }[pick.animal] || 2,
     kills: 0, time: 0, scope: false, recoil: 0, work: 0, msgT: 0, stepT: 0, cricketT: 1,
     act: null, beatT: 1, stabT: 0, stabUsed: false,
@@ -161,7 +215,7 @@ $('pause').addEventListener('click', lock);
 
 addEventListener('mousemove', (e) => {
   if (G?.state === 'camp') document.body.style.cursor = G.camp.move(e) ? 'pointer' : 'default';
-  else if (G?.state === 'play' && document.pointerLockElement) {
+  else if (G?.state === 'play' && document.pointerLockElement && can('look')) {
     const k = 0.0022 * (camera.fov / 70);
     player.yaw -= e.movementX * k;
     player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * k, -1.3, 1.3);
@@ -172,8 +226,8 @@ addEventListener('mousedown', (e) => {
   if (G.state === 'camp') { if (e.button === 0) { document.body.style.cursor = 'default'; G.camp.click(e); } return; }
   if (G.state !== 'play') return;
   if (!document.pointerLockElement) lock();
-  if (e.button === 0) shoot();
-  if (e.button === 2) stab();
+  if (e.button === 0 && can('fire')) shoot();
+  if (e.button === 2 && can('stab')) stab();
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -181,15 +235,16 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (G?.state !== 'play' || e.repeat) return;
   const w = G.weapon;
-  if (e.code === 'KeyV') G.scope = !G.scope;
+  G.tutorial?.key(e.code);
+  if (e.code === 'KeyV' && can('scope')) G.scope = !G.scope;
   const rig = G.gun.userData.rifle;
-  if (e.code === 'KeyB' && !G.act) {
+  if (e.code === 'KeyB' && !G.act && can('prime')) {
     const err = w.prime();
     if (err) say(err);
     else if (rig) G.act = startRifle(rig, rig.open ? 'close' : 'cycle');
     else { G.work = 0.5; sfx.prime(w.kind); }
   }
-  if (e.code === 'KeyR' && !G.act) {
+  if (e.code === 'KeyR' && !G.act && can('reload')) {
     const err = w.reload();
     if (err) say(err);
     else {
@@ -197,8 +252,8 @@ addEventListener('keydown', (e) => {
       say('Reloading. Press B to close the bolt');
     }
   }
-  if (e.code === 'KeyC') { if (G.night) say('Too dark to crawl out here'); else { player.crawl = !player.crawl; if (player.crawl) player.sprint = false; sfx.step(true); say(player.crawl ? 'Crawling' : 'Standing'); } }
-  if (e.code === 'KeyE' && !e.repeat) {
+  if (e.code === 'KeyC' && can('crawl')) { if (G.night) say('Too dark to crawl out here'); else { player.crawl = !player.crawl; if (player.crawl) player.sprint = false; sfx.step(true); say(player.crawl ? 'Crawling' : 'Standing'); } }
+  if (e.code === 'KeyE' && !e.repeat && can('sprint')) {
     player.sprint = !player.sprint; if (player.sprint) player.crawl = false; say(player.sprint ? 'Sprinting' : 'Walking');
   }
 });
@@ -280,6 +335,7 @@ function fell(a) {
 }
 
 function damage(a, shell, { n, dist }) {
+  if (G.tutorial && G.night) return; // the practice bear just stands there
   let dmg;
   if (!G.night) dmg = G.weapon.kind === 'colt' || a.kind !== 'deer' ? a.s.hp : 1;
   else {
@@ -309,7 +365,7 @@ function stab() {
   if (!best) return;
   G.stabUsed = true;
   if (best.kind === 'tiger') { sfx.snarl(best.pos); fell(best); return; }
-  best.scared = 2.5; say('You drove the bear back');
+  best.scared = 2.5; say(G.tutorial ? 'Good stab' : 'You drove the bear back');
 }
 
 // two points of light where the beam finds the tiger's eyes
@@ -530,6 +586,12 @@ function updateScare(dt) {
   }
   if (t > END + 1) finish(false, a.kind === 'bear' ? 'The bear got you.' : 'The tiger got you.', a.kind);
 }
+// the sun's flare and shadows travel with you
+function sunlight() {
+  const { sun, sunDir, flare } = G.scene.userData;
+  flare.position.copy(sunDir).multiplyScalar(1000).add(camera.position);
+  sun.target.position.copy(player.pos); sun.position.copy(player.pos).addScaledVector(sunDir, 80);
+}
 function flicker(dt) {
   if (!G.flash) return;
   G.nextFlicker = (G.nextFlicker ?? 3) - dt;
@@ -586,7 +648,8 @@ function heartbeat(dt, look) {
 function update(dt) {
   G.time += dt;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  let f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  if (!can('move')) f = s = 0;
   player.moving = !!(f || s);
   if (player.moving) {
     const v = (player.crawl ? 1.3 : G.scope ? 1.8 : player.sprint ? 7.2 : 4.6) * dt / Math.hypot(f, s);
@@ -609,7 +672,11 @@ function update(dt) {
   G.world.follow(player.pos);
   G.world.mist(dt, camera, look, G.flash ? Math.min(1, G.flash.intensity / G.flash.userData.base) : 0);
 
-  if (G.night) {
+  if (G.tutorial) {
+    G.animals.forEach((a) => (a.dead ? a.updateDead(dt) : a.animate(dt, 0)));
+    if (!G.night) sunlight();
+    G.tutorial.tick(dt);
+  } else if (G.night) {
     player.beam = !!G.flash && G.flash.intensity > G.flash.userData.base * 0.5;
     heartbeat(dt, look);
     player.knife = G.pick.attach === 'bayonet';
@@ -622,9 +689,7 @@ function update(dt) {
     flicker(dt);
   } else {
     G.animals.forEach((a) => a.updatePrey(dt, player, G.world.trunks, G.animals));
-    const { sun, sunDir } = G.scene.userData;
-    G.scene.userData.flare.position.copy(sunDir).multiplyScalar(1000).add(camera.position);
-    sun.target.position.copy(player.pos); sun.position.copy(player.pos).addScaledVector(sunDir, 80);
+    sunlight();
   }
 
   // gun animation
@@ -668,10 +733,11 @@ function update(dt) {
   $('scope').classList.toggle('hidden', !scoped);
   $('crosshair').classList.toggle('hidden', scoped);
 
-  const target = G.night ? `Survive. Predators down: ${G.kills}/2` : `${G.pick.animal}: ${G.kills}/${G.goal}`;
-  $('objective').textContent = `${playerName} · ${target}`;
   $('ammo').textContent = w.label();
   if (G.msgT > 0 && (G.msgT -= dt) <= 0) $('msg').textContent = '';
+  if (G.tutorial) { $('objective').textContent = G.tutorial.progress; return; }
+  const target = G.night ? `Survive. Predators down: ${G.kills}/2` : `${G.pick.animal}: ${G.kills}/${G.goal}`;
+  $('objective').textContent = `${playerName} · ${target}`;
   if (G.winT && (G.winT -= dt) <= 0) finish(true, G.night ? 'You survived the night.' : `You got your ${G.goal === 1 ? G.pick.animal : G.goal + ' ' + G.pick.animal + 's'}.`);
   else if (!G.winT && G.outT && (G.outT -= dt) <= 0) finish(false, 'You ran out of ammunition.');
 }
