@@ -436,6 +436,9 @@ export class Animal {
     if (d < 7) {
       return [this.s.run, player.pos.x, player.pos.z];
     }
+    // walk off and it keeps pace behind you; stop and it goes back to stalking.
+    // Faster than your walk (4.6), slower than your sprint (7.2).
+    if (player.moving && d > 14) return [5.6, player.pos.x, player.pos.z];
     if (d < 11) this.committed = true;
     const toward = Math.atan2(-rx, -rz);
     if (!this.spooked && !this.committed && inFront > -0.2) {
