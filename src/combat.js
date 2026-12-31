@@ -80,6 +80,7 @@ export class World {
       if (o.team === f.team || o.dead || m.struck.has(o)) continue;
       const x = o.pos.x - f.pos.x, z = o.pos.z - f.pos.z, d = Math.hypot(x, z) || 0.01;
       if (d - o.radius > m.reach || (d > 0.8 * f.size && Math.abs(turnTo(f.yaw, Math.atan2(x, z))) > m.arc)) continue;
+      if (o.state === 'dodge' && o.team === 'you') { m.struck.add(o); continue; } // you rolled through it: this blow is done with you, however long it lasts
       if (o.state === 'dodge' || o.safe > 0) continue;
       m.struck.add(o);
       const bump = m.leap && f.team === 'foe' && d < f.radius + o.radius + 0.5; // he landed on you, the weapon did not
@@ -188,13 +189,13 @@ export class World {
   /* ----- what goes through a foe's head ----- */
   plan(f, m) {
     const w = f.w, l = this.level, power = (f.def.power || 1) * l.damage, z = f.size;
-    return { swing: w.swing, rest: w.rest * 1.5, arc: w.arc, push: w.push, heavy: w.heavy, ...m, wind: (m.wind ?? w.wind) * l.wind, reach: (m.reach ?? w.reach) * z, damage: (m.damage ?? w.damage) * power };
+    return { swing: w.swing, rest: w.rest * 1.5, arc: w.arc, push: w.push, heavy: w.heavy, ...m, wind: (m.wind ?? w.wind) * l.wind, reach: (m.reach ?? f.def.reach ?? w.reach) * z, damage: (m.damage ?? w.damage) * power };
   }
   think(f, dt) {
     const you = this.you, x = you.pos.x - f.pos.x, z = you.pos.z - f.pos.z, d = Math.hypot(x, z) || 0.01, def = f.def;
     f.face = Math.atan2(x, z);
     f.blockFor = (f.blockFor || 0) - dt; if (f.blocking && f.blockFor <= 0) f.blocking = false;
-    if (f.state === 'rest' && f.move.combo?.length && f.t > 0.05 && d < f.move.reach * 1.5) { const [style, ...more] = f.move.combo; f.attack({ ...f.move, style, combo: more, wind: f.move.wind * 0.62, leap: 0, ring: 0, lunge: style === 'thrust' ? 6 : 2.5 }); return; }
+    if (f.state === 'rest' && f.move.combo?.length && f.t > 0.05 && d < f.move.reach * 1.5 && !(f.def.waits && you.limp > 0)) { const [style, ...more] = f.move.combo; f.attack({ ...f.move, style, combo: more, wind: f.move.wind * 0.62, leap: 0, ring: 0, lunge: style === 'thrust' ? 6 : 2.5 }); return; }
     if (f.busy || f.limp > 0) { f.wish.set(0, 0, 0); if (f.state === 'wind') f.wish.set(x / d, 0, z / d); return; }
     f.cool -= dt;
     // sees yours coming
@@ -203,13 +204,13 @@ export class World {
     if (!threat) f.saw = false;
     const others = this.foes.filter((o) => o !== f && (o.state === 'wind' || o.state === 'swing')).length, down = you.dead || you.limp > 0 || you.asleep;
     if (f.cool <= 0 && !f.blocking && !down && others < (f.minion ? this.level.crowd - 1 : this.level.crowd)) {
-      const can = f.moves.filter((m) => { const reach = (m.reach ?? f.w.reach) * f.size, far = m.far ?? reach * 0.92 + (m.lunge || 0) * (m.swing ?? f.w.swing) * 0.7; return d >= (m.near || 0) && d <= far && !(m.summon && this.foes.filter((o) => o.minion).length >= m.most - 1); });
+      const can = f.moves.filter((m) => { const reach = (m.reach ?? f.def.reach ?? f.w.reach) * f.size, far = m.far ?? reach * 0.92 + (m.lunge || 0) * (m.swing ?? f.w.swing) * 0.7; return d >= (m.near || 0) && d <= far && !(m.summon && this.foes.filter((o) => o.minion).length >= m.most - 1); });
       let r = Math.random() * can.reduce((s, m) => s + (m.rate || 1), 0);
       for (const m of can) if ((r -= m.rate || 1) <= 0) { f.attack(this.plan(f, m)); f.cool = between(f.restFor || def.rest) * this.level.rest; if (Math.random() < 0.4) f.side = -(f.side || 1); return; }
     }
     // otherwise circle at arm's length, closing in when it is time to swing
     f.side ||= Math.random() < 0.5 ? 1 : -1; if (f.hitWall) f.side = -f.side;
-    const keep = f.cool <= 0 && !down && def.keep < 4 ? f.w.reach * f.size * 0.75 : def.keep + (down ? 1.5 : 0), toward = THREE.MathUtils.clamp((d - keep) * 1.2, -0.75, 1), round = Math.abs(toward) < 0.85 ? 0.42 * f.side : 0.15 * f.side;
+    const keep = f.cool <= 0 && !down && def.keep < 4 ? (def.reach ?? f.w.reach) * f.size * 0.75 : def.keep + (down ? 1.5 : 0), toward = THREE.MathUtils.clamp((d - keep) * 1.2, -0.75, 1), round = Math.abs(toward) < 0.85 ? 0.42 * f.side : 0.15 * f.side;
     f.wish.set(x / d * toward - z / d * round, 0, z / d * toward + x / d * round); if (f.wish.lengthSq() > 1) f.wish.normalize();
   }
 }
