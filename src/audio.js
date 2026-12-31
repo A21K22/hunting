@@ -112,13 +112,15 @@ export const sfx = {
     noise(5200, 1.6, 0.1, { type: 'highpass', delay: run.at(-1)[0], wet: 0.5 }); },
   // one mumbled syllable, shaped by whose mouth it is and how they are saying it
   mumble(voice, s) { if (!ctx) return; const f = voice.pitch * s.pitch * (1 + rand(-1, 1) * (0.03 + (voice.wobble || 0))); syllable(ctx, voiceBus, noiseBuf, { ...voice, t: ctx.currentTime + 0.005, dur: s.dur, from: f, end: f * s.bend, vowel: s.vowel, rough: Math.min(1, (voice.rough || 0) + (s.shout ? 0.12 : 0)), gain: 0.46 * (voice.loud || 1) * s.loud }); },
-  // growl, snarl, bellow. deep: 1 is a lion, less is something larger
+  // a bellow from a very large chest; deep: lower is larger
   beast(at, deep, { dur = 0.9, loud = 0.6, up = 1 } = {}) {
     if (!ctx) return; const t = ctx.currentTime, g = new GainNode(ctx, { gain: 1 }); out(g, at, 0.6);
     for (const [k, p] of [[1, 0.7], [1.49, 0.45], [0.5, 0.6]]) syllable(ctx, g, noiseBuf, { t, dur, from: 74 * deep * k * up, end: 48 * deep * k, vowel: up > 1.1 ? 'a' : 'o', size: 1.35 / Math.sqrt(deep), gain: loud * p, rough: 1, breath: 0.45 });
     noise(420 * deep, dur, loud * 0.5, { to: 150 * deep, attack: dur * 0.2, at, wet: 0.5 });
   },
-  flame: (at) => noise(520, 1.7, 0.6, { to: 260, attack: 0.15, at, wet: 0.35 }),
+  cackle(voice) { if (!ctx) return; for (let i = 0; i < 6; i++) { const f = voice.pitch * (1.5 - i * 0.09); syllable(ctx, voiceBus, noiseBuf, { ...voice, t: ctx.currentTime + 0.02 + i * 0.13, dur: 0.11, from: f * 1.1, end: f * 0.85, vowel: i % 2 ? 'a' : 'e', gain: 0.5 - i * 0.05 }); } },
+  smash(at) { for (const f of [1900, 2600, 3300]) tone(f * rand(0.9, 1.1), 0.16, 0.05, { type: 'triangle', at }); noise(3000, 0.16, 0.22, { type: 'highpass', at }); noise(700, 0.5, 0.18, { to: 260, at, delay: 0.05 }); },
+  poof: (at) => { noise(900, 0.4, 0.35, { to: 250, at, wet: 0.4 }); tone(420, 0.3, 0.1, { to: 140, type: 'triangle', at }); },
   cheer(k = 1) { shout('roar', 0.12 + 0.34 * k); if (k > 0.35) shout('claps', 0.1 + 0.16 * k, { delay: 0.15 }); },
   // everybody on their feet
   ovation() { for (const [d, k] of [[0, 0.55], [1.1, 0.4], [2.2, 0.34]]) { shout('roar', k, { delay: d }); shout('claps', 0.32, { delay: d + 0.2 }); } for (let i = 0; i < 5; i++) { const d = rand(0.5, 3), f = rand(1500, 2100); tone(f, 0.32, 0.035, { to: f * rand(1.25, 1.5), delay: d, wet: 0.8, attack: 0.05, bus: crowdBus }); } },
@@ -132,7 +134,7 @@ export const music = { set(m) { tuneName = m; } };
 const TUNES = {
   calm: { bpm: 84, root: 50, bass: [0, 0, 5, 3], tune: [0, null, 7, null, 10, null, 7, 5, 3, null, 5, null, 2, null, null, null], drum: [1, 0, 0, 0, 0, 0, 0.4, 0, 0.6, 0, 0, 0, 0, 0, 0, 0] },
   fight: { bpm: 112, root: 50, bass: [0, 0, -4, -2], tune: [12, null, 10, 12, null, 7, null, 10, 12, null, 15, 14, null, 10, 7, null], drum: [1, 0, 0.35, 0.5, 0, 0.35, 0.8, 0, 1, 0, 0.35, 0.5, 0.7, 0, 0.5, 0.35] },
-  beast: { bpm: 118, root: 45, bass: [0, 0, 1, -2], tune: [12, null, null, 13, null, null, 12, null, 7, null, 8, null, 6, null, 7, null], drum: [1, 0, 0, 0.9, 0, 0, 0.9, 0, 0.6, 0, 1, 0, 0.6, 0.6, 0.8, 0] },
+  monster: { bpm: 118, root: 45, bass: [0, 0, 1, -2], tune: [12, null, null, 13, null, null, 12, null, 7, null, 8, null, 6, null, 7, null], drum: [1, 0, 0, 0.9, 0, 0, 0.9, 0, 0.6, 0, 1, 0, 0.6, 0.6, 0.8, 0] },
   king: { bpm: 126, root: 48, bass: [0, 1, 0, -4], tune: [12, 12, null, 13, 12, null, 7, 8, 12, null, 15, null, 13, 12, 8, 7], drum: [1, 0.35, 0.5, 0.8, 0.35, 0.5, 1, 0.35, 0.5, 0.8, 1, 0, 0.9, 0.5, 0.9, 0.5] },
   glad: { bpm: 108, root: 53, bass: [0, 5, 7, 0], tune: [0, 4, 7, 4, 9, null, 7, null, 5, 4, 2, 4, 0, null, 7, 12], drum: [1, 0, 0.5, 0.4, 0.8, 0, 0.5, 0.4, 1, 0, 0.5, 0.4, 0.8, 0.4, 0.6, 0.4] },
 };

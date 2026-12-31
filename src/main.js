@@ -152,10 +152,7 @@ async function celebrate(what, big) {
     return t > span; });
   you.mood = null; you.hp = you.max;
 }
-director.onLine = (f, text) => { // beasts do not mumble
-  const v = f.def.voice; if (!v?.beast) return; const loud = text === text.toUpperCase(); sfx.beast(f.pos, v.beast, { dur: loud ? 1.9 : 1, loud: loud ? 1.2 : 0.4, up: loud ? 1.45 : 1 });
-  if (loud) { world.shake = 0.8; f.attack({ style: f.lion ? 'roar' : 'breath', wind: 0.35, swing: 1.4, rest: 0.4, reach: 0, arc: 0, damage: 0, push: 0, still: true, breath: !f.lion, show: true }); }
-};
+director.onLine = (f, text) => { if (f.def.roar && text === text.toUpperCase()) { sfx.beast(f.pos, f.def.roar, { dur: 1.2, loud: 0.8, up: 1.4 }); world.shake = 0.6; } else if (f.def.cackles && /ha/i.test(text)) sfx.cackle(f.def.voice); };
 
 async function play(from) {
   $('hud').classList.remove('hidden'); $('menu').classList.add('hidden'); const met = {}; bout = from;
@@ -262,7 +259,7 @@ $('start').addEventListener('click', () => enter(0)); $('continue').addEventList
 
 /* ---------- the landing page: everybody lined up, you in front ---------- */
 const sway = { x: 0, y: 0, tx: 0, ty: 0 }; addEventListener('pointermove', (e) => { sway.tx = e.clientX / innerWidth - 0.5; sway.ty = e.clientY / innerHeight - 0.5; });
-[0, 4, 3, 2, 1, 5, 8, 6, 7].forEach((n, i) => { const d = FOES[n], a = (i - 4) * 0.2, f = world.add(d, Math.sin(a) * 9.2, 5.6 - Math.cos(a) * 9.2 + (i % 2) * 1.1); f.asleep = true; f.yaw = f.face = -a * 0.5; f.snap(); });
+[0, 4, 3, 2, 1, 7, 8, 6, 5].forEach((n, i) => { const d = FOES[n], a = (i - 4) * 0.2, f = world.add(d, Math.sin(a) * 9.2, 5.6 - Math.cos(a) * 9.2 + (i % 2) * 1.1); f.asleep = true; f.yaw = f.face = -a * 0.5; f.snap(); });
 you.place(0.15, 5.9, -0.18);
 let cheerT = 1;
 function portrait(dt) {

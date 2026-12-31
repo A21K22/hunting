@@ -20,6 +20,22 @@ const HATS = {
   braids(h) { add(h, dome(0.3, 1.5), 0xc79a52, 0, 0.03, -0.03); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) add(h, new THREE.SphereGeometry(0.085 - i * 0.01, 10, 8), 0xc79a52, s * (0.28 + i * 0.015), -0.05 - i * 0.12, 0); },
   crown(h) { h.crown = crownMesh(); h.crown.position.y = 0.2; h.add(h.crown); HATS.beard(h, 0xd8d2c6); },
   beard(h, c = 0xd8d2c6) { add(h, new THREE.SphereGeometry(0.22, 16, 12), c, 0, -0.2, 0.09).scale.set(1, 1, 0.7); for (const s of [-1, 1]) add(h, new THREE.SphereGeometry(0.085, 10, 8), c, s * 0.08, -0.055, 0.25).scale.set(1.3, 0.5, 0.6); },
+  // heavy jaw, tusks, torn ears and a topknot
+  orc(h) {
+    const G = 0x71875a, B = 0xe2d6ba; add(h, new THREE.SphereGeometry(0.2, 18, 12), G, 0, -0.165, 0.085).scale.set(1.18, 0.68, 1); add(h, new THREE.BoxGeometry(0.42, 0.075, 0.1), 0x5f7349, 0, 0.165, 0.21).rotation.x = 0.25; add(h, new THREE.SphereGeometry(0.055, 12, 8), 0x64794e, 0, -0.005, 0.27).scale.set(1.5, 0.8, 0.8);
+    for (const s of [-1, 1]) {
+      const t = add(h, new THREE.ConeGeometry(0.034, 0.19, 8), B, s * 0.12, -0.075, 0.262, 0.5); t.rotation.set(0.15, 0, s * -0.22);
+      const e = add(h, new THREE.ConeGeometry(0.08, 0.34, 8), G, s * 0.38, 0.09, -0.03); e.rotation.z = s * -1.15; e.scale.z = 0.45; add(h, new THREE.TorusGeometry(0.035, 0.01, 6, 12), 0xc3a058, s * 0.4, 0.0, -0.01, 0.4);
+    }
+    add(h, new THREE.CylinderGeometry(0.05, 0.075, 0.1, 10), 0x8c5a48, 0, 0.31, -0.05); const k = add(h, new THREE.ConeGeometry(0.085, 0.34, 10), 0x2f2a26, 0, 0.48, -0.1); k.rotation.x = -0.45; add(h, new THREE.BoxGeometry(0.02, 0.2, 0.02), 0xa07a6a, 0.14, 0.05, 0.255).rotation.z = 0.35;
+  },
+  // crooked hat, long nose, long chin, longer grudges
+  witch(h) {
+    const H = 0x3f3850, S = 0xa9b08e; const brim = add(h, new THREE.CylinderGeometry(0.47, 0.5, 0.03, 26), H, 0, 0.18, -0.02); brim.rotation.x = -0.1; add(h, new THREE.CylinderGeometry(0.245, 0.27, 0.09, 22), 0x8d6a3c, 0, 0.225, -0.02); add(h, new THREE.BoxGeometry(0.1, 0.09, 0.03), 0xc9a45e, 0, 0.225, 0.25, 0.4);
+    let x = 0, y = 0.26, z = -0.02; for (let i = 0; i < 6; i++) { const r = 0.235 * (1 - i / 6), m = add(h, new THREE.CylinderGeometry(0.235 * (1 - (i + 1) / 6) + 0.012, r + 0.012, 0.15, 16), H, x, y + 0.065, z); m.rotation.set(-i * 0.09, 0, -i * 0.1); x += i * 0.018; y += 0.115; z -= i * 0.014; }
+    const n = add(h, new THREE.ConeGeometry(0.055, 0.27, 10), S, 0, -0.02, 0.36); n.rotation.x = 1.95; add(h, new THREE.SphereGeometry(0.02, 8, 6), 0x7d6a4c, 0.03, 0.02, 0.36); add(h, new THREE.ConeGeometry(0.07, 0.2, 10), S, 0, -0.27, 0.16).rotation.x = 2.5;
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const l = add(h, new THREE.ConeGeometry(0.06, 0.5 + (i % 2) * 0.1, 7), i % 2 ? 0x8f8c88 : 0xa5a29c, s * (0.25 - i * 0.035), -0.1, 0.06 - i * 0.1); l.rotation.set(0.05, 0, Math.PI + s * 0.12); }
+  },
   skull(h) { for (const s of [-1, 1]) add(h, new THREE.SphereGeometry(0.1, 12, 10), 0x4a453e, s * 0.105, 0.06, 0.18); add(h, new THREE.BoxGeometry(0.2, 0.07, 0.06), 0xd9d0bb, 0, -0.19, 0.18); },
   leaf(h) { add(h, dome(0.29, 1.2), 0x6b5a45, 0, 0.03, 0); add(h, new THREE.SphereGeometry(0.1, 8, 6), 0x7d9160, 0.05, 0.34, 0).scale.set(0.6, 1.3, 0.3); },
 };
@@ -39,6 +55,7 @@ export function dress(f, look) {
   if (look.skirt) add(t, new THREE.CylinderGeometry(0.22, 0.34, 0.28, 18, 1), look.skirt, 0, -0.28);
   if (look.apron) { const a = add(t, new THREE.CapsuleGeometry(0.2, 0.36, 4, 14), look.apron, 0, -0.03, 0.07 * (look.fat ?? 1)); a.scale.set((look.fat ?? 1) * 0.85, 1, (look.fat ?? 1) * 0.85); }
   if (look.plate) { const a = add(t, new THREE.CapsuleGeometry(0.255, 0.2, 6, 18), look.plate, 0, 0.09, 0, 0.5); a.scale.set(look.fat ?? 1, 1, 0.95 * (look.fat ?? 1)); for (const s of [-1, 1]) add(t, new THREE.SphereGeometry(0.13, 14, 10), look.plate, s * 0.27 * (look.fat ?? 1), 0.25, 0, 0.5); }
+  if (look.spikes) for (const s of [-1, 1]) { add(t, new THREE.SphereGeometry(0.15, 14, 10), look.spikes, s * 0.27 * (look.fat ?? 1), 0.24, 0, 0.6).scale.y = 0.75; for (const [a, z] of [[0.15, 0], [0.75, 0.05], [0.6, -0.08]]) { const c = add(t, new THREE.ConeGeometry(0.035, 0.16, 8), 0xe2d6ba, s * (0.27 * (look.fat ?? 1) + Math.sin(a) * 0.16), 0.24 + Math.cos(a) * 0.15, z); c.rotation.z = -s * a; } }
   if (look.strap) add(t, new THREE.TorusGeometry(0.262, 0.035, 8, 28), look.strap, 0, 0.06).rotation.set(0, Math.PI / 2, 0.75, 'ZYX');
   if (look.fur) add(t, new THREE.TorusGeometry(0.2, 0.1, 10, 18).rotateX(Math.PI / 2), look.fur, 0, 0.26);
   if (look.ribs) for (let i = 0; i < 3; i++) add(t, new THREE.TorusGeometry(0.235, 0.022, 6, 20).rotateX(Math.PI / 2), look.ribs, 0, 0.02 + i * 0.1);

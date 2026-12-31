@@ -24,8 +24,7 @@ export class Fighter {
     this.yaw = this.face = z > 0 ? Math.PI : 0;
     Object.assign(this, { state: 'idle', t: 0, combo: 0, comboT: 0, phase: Math.random() * 6, spin: 0, limp: 0, safe: 0, hurtPoise: 0, stamina: 100, blockT: 0,
       blocking: false, dead: false, talking: 0, mood: null, cool: 1, wobble: 1, seed: Math.random() * 99, blink: 2, blinkT: 0 });
-    this.bones = { spine: 0.45, neck: 0.49, tipOf: 'handR', arm: 0.72, leg: 0.68, girth: 0.22, wide: 0.36, ...this.shapeOf?.(def) };
-    this.radius = this.bones.wide * this.size;
+    this.radius = 0.36 * this.size;
     this.obj = new THREE.Group(); scene.add(this.obj);
     this.build(def.look || {});
     this.p = {}; this.v = {}; this.goal = {};
@@ -50,8 +49,9 @@ export class Fighter {
     this.pupil = new THREE.Vector2(); this.pupilV = new THREE.Vector2();
     this.mouth = add(this.head, new THREE.SphereGeometry(0.055, 12, 8), 0x5a2f2a, 0, -0.1, 0.235); this.mouth.scale.set(1.2, 0.3, 0.5);
     const limb = (r, c) => { const m = add(this.obj, new THREE.CapsuleGeometry(r, 1, 4, 10), c); m.scale.set(1, 1, 1); return m; };
-    this.limbs = { armR: [limb(0.07, look.sleeve ?? skin), limb(0.062, skin)], armL: [limb(0.07, look.sleeve ?? skin), limb(0.062, skin)], legR: [limb(0.085, legs), limb(0.075, legs)], legL: [limb(0.085, legs), limb(0.075, legs)] };
-    this.hands = ['handR', 'handL'].map(() => add(this.obj, new THREE.SphereGeometry(0.098, 14, 10), look.glove ?? skin));
+    const b = look.brawn ?? 1; // arm thickness
+    this.limbs = { armR: [limb(0.07 * b, look.sleeve ?? skin), limb(0.062 * b, skin)], armL: [limb(0.07 * b, look.sleeve ?? skin), limb(0.062 * b, skin)], legR: [limb(0.085, legs), limb(0.075, legs)], legL: [limb(0.085, legs), limb(0.075, legs)] };
+    this.hands = ['handR', 'handL'].map(() => add(this.obj, new THREE.SphereGeometry(0.098 * (0.4 + b * 0.6), 14, 10), look.glove ?? skin));
     this.feet = ['footR', 'footL'].map(() => { const f = add(this.obj, new THREE.SphereGeometry(0.115, 14, 10), look.boot ?? 0x4a3a2e); f.scale.set(0.9, 0.62, 1.45); return f; });
     this.cape = dress(this, look);
   }
@@ -70,7 +70,7 @@ export class Fighter {
     if (on) { this.obj.add(this.shield); if (this.w.two && this.team === 'you') this.shield.visible = false; }
   }
   get guarded() { return !!this.shield?.visible; }
-  resize(k) { this.size = k; this.radius = this.bones.wide * k; }
+  resize(k) { this.size = k; this.radius = 0.36 * k; }
 
   // put every point exactly where it wants to be
   snap() { this.pose(); for (const k of PARTS) { this.p[k].copy(this.goal[k]); this.v[k].set(0, 0, 0); } this.draw(0.016); }
@@ -163,7 +163,9 @@ export class Fighter {
         if (style === 'charge') { g.hip[1] -= 0.12; g.chest[2] += 0.3; g.head[2] += 0.45; }
       } else if (style === 'jab') { const h = this.combo % 2 ? 'handL' : 'handR'; g[h] = [h === 'handR' ? 0.12 : -0.12, 1.25, -0.2 * wind + 1.0 * cut]; lean(0.2 * cut); }
       else if (style === 'throw') { const a = -1 * wind + 2 * cut; g.handR = [0.35, 1.3 + Math.cos(a) * 0.5, Math.sin(a) * 0.6]; dir = [0, Math.cos(a), Math.sin(a)]; lean(0.25 * cut - 0.1 * wind); }
-      else if (style === 'roar') { g.handR = [0.7, 1.7, 0]; g.handL = [-0.7, 1.7, 0]; dir = [0.2, 1, 0]; g.head[2] -= 0.15; }
+      else if (style === 'ride') { // side-saddle on a broom, bristles behind
+        const up = 0.55 * Math.min(1, wind + cut); for (const k in g) g[k][1] += up; g.handR = [0.06, 0.8 + up, 0.62]; g.handL = [-0.08, 0.84 + up, 0.42]; dir = [0, 0.02, -1]; g.footR = [0.14, 0.42 + up, 0.35]; g.footL = [-0.14, 0.42 + up, 0.25]; g.hip[1] += 0.12; lean(0.22 * wind); g.head[0] += Math.sin(now * 9) * 0.03;
+      } else if (style === 'roar') { g.handR = [0.7, 1.7, 0]; g.handL = [-0.7, 1.7, 0]; dir = [0.2, 1, 0]; g.head[2] -= 0.15; }
       if (m.leap && this.state !== 'rest') { const h = Math.sin(clamp((this.state === 'wind' ? this.t / m.wind * 0.5 : 0.5 + this.t / m.swing * 0.5), 0, 1) * Math.PI) * m.leap; for (const k in g) g[k][1] += h; }
     } else if (this.blocking) {
       g.handR = [0.12, 1.2, 0.5]; dir = [-0.75, 0.75, 0.15]; g.hip[1] -= 0.08; g.chest[1] -= 0.08; g.head[1] -= 0.1;
@@ -180,15 +182,11 @@ export class Fighter {
     if (this.w.two && !this.guarded && this.state !== 'dodge' && !this.mood && this.state !== 'stagger') { const l = Math.hypot(...dir); g.handL = [0, 1, 2].map((i) => g.handR[i] + dir[i] / l * 0.32); }
     if (this.talking > 0) g.head[1] += Math.abs(Math.sin(now * 9)) * 0.04;
 
-    const dl = Math.hypot(...dir) || 1, len = Math.max(0.15, this.w.len);
-    g.tip = g.handR.map((v, i) => v + dir[i] / dl * len);
-    this.plant(g, spin, tumble);
-  }
-  // from the body's own space into the arena
-  plant(g, spin = 0, tumble = 0) {
     this.spin = spin;
     const y = this.yaw + spin, fx = Math.sin(y), fz = Math.cos(y), k = this.size;
     const set = (v, [lx, ly, lz]) => v.set((-fz * lx + fx * lz) * k, ly * k, (fx * lx + fz * lz) * k);
+    const dl = Math.hypot(...dir) || 1, len = Math.max(0.15, this.w.len);
+    g.tip = g.handR.map((v, i) => v + dir[i] / dl * len);
     for (const p of PARTS) {
       set(this.goal[p], g[p]);
       if (tumble) { tmp.set(this.roll.z, 0, -this.roll.x); this.goal[p].y -= 0.6 * k; this.goal[p].applyAxisAngle(tmp, tumble); this.goal[p].y += 0.6 * k; }
@@ -207,18 +205,18 @@ export class Fighter {
       }
       p[k].addScaledVector(v[k], dt);
     }
-    const z = this.size, B = this.bones, hold = (a, b, len, max, wa = 0.5) => {
+    const z = this.size, hold = (a, b, len, max, wa = 0.5) => {
       tmp.subVectors(p[b], p[a]); const d = tmp.length() || 0.001; if (max && d < len) return;
       const e = (d - len) / d; p[a].addScaledVector(tmp, e * wa); p[b].addScaledVector(tmp, -e * (1 - wa));
       if (loose) { const rel = tmp2.subVectors(v[b], v[a]).dot(tmp) / (d * d); v[a].addScaledVector(tmp, rel * wa); v[b].addScaledVector(tmp, -rel * (1 - wa)); }
     };
     for (let i = 0; i < (loose ? 3 : 1); i++) {
-      hold('hip', 'chest', B.spine * z); hold('chest', 'head', B.neck * z, false, 0.3);
-      hold(B.tipOf, 'tip', (B.tip ?? Math.max(0.15, this.w.len)) * z, false, loose ? 0.3 : 0);
-      if (loose) { hold('chest', 'handR', B.arm * z, true, 0.3); hold('chest', 'handL', B.arm * z, true, 0.3); hold('hip', 'footR', B.leg * z, true, 0.3); hold('hip', 'footL', B.leg * z, true, 0.3); }
+      hold('hip', 'chest', 0.45 * z); hold('chest', 'head', 0.49 * z, false, 0.3);
+      hold('handR', 'tip', Math.max(0.15, this.w.len) * z, false, loose ? 0.3 : 0);
+      if (loose) { hold('chest', 'handR', 0.72 * z, true, 0.3); hold('chest', 'handL', 0.72 * z, true, 0.3); hold('hip', 'footR', 0.68 * z, true, 0.3); hold('hip', 'footL', 0.68 * z, true, 0.3); }
     }
     if (loose) for (const k of PARTS) {
-      const r = (k === 'head' ? 0.27 : k === 'chest' || k === 'hip' ? B.girth : 0.08) * z;
+      const r = (k === 'head' ? 0.27 : k === 'chest' || k === 'hip' ? 0.22 : 0.08) * z;
       if (p[k].y < this.floor + r) { p[k].y = this.floor + r; if (v[k].y < 0) v[k].y *= -0.28; v[k].x *= Math.exp(-7 * dt); v[k].z *= Math.exp(-7 * dt); }
       const d = Math.hypot(p[k].x, p[k].z); if (ring && d > RING + 0.2) { p[k].x *= (RING + 0.2) / d; p[k].z *= (RING + 0.2) / d; v[k].x *= -0.3; v[k].z *= -0.3; }
     }

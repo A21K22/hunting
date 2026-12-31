@@ -18,13 +18,13 @@ export class Director {
 
   // cut to somebody. The camera then goes where they go, so nobody walks out of their own close-up
   shot(who, { cut = true, wide = 0 } = {}) {
-    const f = typeof who === 'string' && who !== 'gate' ? this.cast(who) : who === 'gate' ? this.cast('foe') : who; this.drift.set(0, 0, 0); this.subject = null; const long = f?.bones?.stand;
+    const f = typeof who === 'string' && who !== 'gate' ? this.cast(who) : who === 'gate' ? this.cast('foe') : who; this.drift.set(0, 0, 0); this.subject = null;
     if (who === 'arena') { this.pos.set(7.5, 6.2, 10.5); this.look.set(0, 1.4, -4); this.drift.set(-0.35, -0.05, -0.2); }
-    else if (who === 'gate') { const away = (long ? 5.6 : 4.4) * (0.5 + f.size * 0.5); this.pos.set(2.3, 1.6, Math.max(f.pos.z + away, -11.6)); this.look.set(f.pos.x, (long ? 1.15 : 1.05) * f.size, f.pos.z); this.follow(f, away); }
+    else if (who === 'gate') { const away = 4.4 * (0.5 + f.size * 0.5); this.pos.set(2.3, 1.6, Math.max(f.pos.z + away, -11.6)); this.look.set(f.pos.x, 1.05 * f.size, f.pos.z); this.follow(f, away); }
     else if (f) {
-      const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw), s = f.size, fire = f.def?.beast === 'dragon', back = (f.floor > 1 ? 2.15 : (fire ? 3 : long ? 4.4 : 2.7) + wide) * (0.55 + s * 0.45), side = (f === this.last ? 1 : -1) * (fire ? 4.6 : long ? 1.9 : 0.8); this.last = f === this.last ? null : f;
-      const h = f.floor + (long ? long.head[1] + 0.1 : f.mood === 'kneel' ? 1.25 : 1.55) * s;
-      this.pos.set(f.pos.x + fx * back + fz * side, h + 0.12, f.pos.z + fz * back - fx * side); this.look.set(f.pos.x + (long ? fx * s * 0.6 : 0), h - 0.38, f.pos.z + (long ? fz * s * 0.6 : 0));
+      const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw), s = f.size, back = (f.floor > 1 ? 2.15 : 2.7 + wide) * (0.55 + s * 0.45), side = (f === this.last ? 1 : -1) * 0.8; this.last = f === this.last ? null : f;
+      const h = f.floor + (f.mood === 'kneel' ? 1.25 : 1.55) * s;
+      this.pos.set(f.pos.x + fx * back + fz * side, h + 0.12, f.pos.z + fz * back - fx * side); this.look.set(f.pos.x, h - 0.38, f.pos.z);
       if (f.floor < 1) { const r = Math.hypot(this.pos.x, this.pos.z); if (r > 12.4 && !f.free) { this.pos.x *= 12.4 / r; this.pos.z *= 12.4 / r; } if (f.free && f.pos.z < -11) this.pos.x = THREE.MathUtils.clamp(this.pos.x, -1.5, 1.5); }
       if (f.dead) { const q = f.p.head; this.look.set(q.x, 0.25, q.z); this.pos.set(q.x, 0, q.z).multiplyScalar(0.55).setY(1.7 * (0.5 + s * 0.5)); if (this.pos.distanceTo(this.look) < 2.4) this.pos.z += 2.4; } // a last word from the floor
       this.drift.set(-fx, 0, -fz).multiplyScalar(0.12); this.follow(f, 0);
@@ -52,7 +52,7 @@ export class Director {
 
   // every syllable the text has reached since last time
   speak(l) {
-    const v = l.f.def.voice; if (!v || v.beast) return; let s = null; while (l.heard < l.say.length && l.say[l.heard].at <= l.n) s = l.say[l.heard++];
+    const v = l.f.def.voice; if (!v) return; let s = null; while (l.heard < l.say.length && l.say[l.heard].at <= l.n) s = l.say[l.heard++];
     const now = performance.now(); if (s && (s.shout || now - (l.last || 0) > 105)) { l.last = now; sfx.mumble(v, s); }
   }
 
