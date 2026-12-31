@@ -176,6 +176,12 @@ export const HALFWAY = [
   'Half gone! The other half is always angrier.',
   'The odds are shifting. I do not like the odds shifting.',
 ];
+// when you pick up the necromancer's staff
+export const STICK = [
+  'Ha ha! You cannot use the magic! It is just a stick to you!',
+  'Ha! Go on, wave it about! Still a stick!',
+  'Ha ha ha! Mort studied six years for that. You have a stick!',
+];
 export const ENDING = [['you', 'I hereby decree...'], ['you', '...that nobody has to fight anybody.'], ['king', 'BOO!'], ['you', '...except on Tuesdays.'], ['king', 'Long live the King!']];
 
 // What the light tells you when you fall: who got you, and with what.

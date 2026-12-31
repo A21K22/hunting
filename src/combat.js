@@ -26,7 +26,6 @@ const SHOTS = {
   fan: { r: 0.17, damage: 16, colour: 0x8fb3a0, speed: 7.5, spread: [-0.35, 0, 0.35] },
   stars: { r: 0.13, damage: 13, colour: 0xaab0b5, speed: 13, spread: [-0.16, 0, 0.16], spin: true },
   potion: { r: 0.16, damage: 20, colour: 0x8aa35c, speed: 8.5, arc: true, splash: 1.7 },
-  yours: { r: 0.2, damage: 1, colour: 0x8fb3a0, speed: 12, home: 1.6 },
 };
 
 export class World {
@@ -97,7 +96,7 @@ export class World {
       const v = V(Math.sin(a) * s.speed, 0, Math.cos(a) * s.speed); if (s.arc) { const t = d / s.speed; v.y = (1 - from.y) / t + 5 * t; } else v.y = -0.2;
       this.shots.push({ ...s, kind, obj, v, by: f, team: f.team, life: 3.2, damage: s.damage * (f.def.power || 1) * (f.team === 'foe' ? this.level.damage : 1), ...extra });
     }
-    kind === 'orb' || kind === 'fan' || kind === 'yours' ? sfx.cast(f.pos) : sfx.swing(f.pos);
+    kind === 'orb' || kind === 'fan' ? sfx.cast(f.pos) : sfx.swing(f.pos);
   }
   throwWeapon(f, target) {
     const kind = f.weapon, obj = weaponMesh(kind), from = f.p.handR.clone().setY(1.25); obj.position.copy(from); this.scene.add(obj);
@@ -131,6 +130,7 @@ export class World {
     const you = this.you; this.scene.remove(d.obj); this.drops.splice(this.drops.indexOf(d), 1); sfx.pickup();
     if (d.kind === 'shield') you.shieldUp(true); else { const old = you.weapon; you.arm(d.kind); this.drop(old, you.pos); }
     if (you.shield && you.w.two) this.onTwoHanded?.();
+    if (d.kind === 'staff') this.onStick?.();
   }
 
   /* ----- one tick of everything. thinking = are the foes allowed to act? ----- */

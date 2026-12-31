@@ -4,7 +4,7 @@ import { buildArena, THRONE } from './arena.js';
 import { Fighter, turnTo } from './fighter.js';
 import { World } from './combat.js';
 import { Director } from './director.js';
-import { FOES, KING, YOU, TAUNTS, KING_TAUNTS, KING_WINS, LOSSES, CHATTER, PARRIED, WEAK, HALFWAY, ENDING, LEVELS, lesson } from './roster.js';
+import { FOES, KING, YOU, TAUNTS, KING_TAUNTS, KING_WINS, LOSSES, CHATTER, PARRIED, WEAK, HALFWAY, ENDING, LEVELS, STICK, lesson } from './roster.js';
 import { WEAPONS } from './weapons.js';
 import { crownMesh } from './looks.js';
 import { initAudio, hush, listen, sfx, music, sound, mood as crowdMood } from './audio.js';
@@ -104,7 +104,7 @@ function control(dt) {
     keys.hit = 0; you.combo = chain || you.comboT > 0 ? (you.combo + 1) % 3 : 0;
     const w = you.w, last = you.combo === 2, d = target ? Math.hypot(target.pos.x - you.pos.x, target.pos.z - you.pos.z) - target.radius : 9;
     you.aim = target; you.attack({ style: w.styles[you.combo], wind: w.wind * (last ? 0.85 : 0.6), swing: w.swing, rest: w.rest * (last ? 1.5 : 1), reach: w.reach, arc: Math.max(w.arc, 0.6), damage: w.damage * (last ? 1.4 : 1), push: w.push * (last ? 1.5 : 1), heavy: w.heavy && last, turn: 16,
-      lunge: d > w.reach * 0.7 && d < w.reach + 1.6 ? 6 : 1.2, ...(w.casts && d > 1.6 && !(state === 'rest' && nearGong()) ? { shot: 'yours', extra: { damage: w.damage * (last ? 1.4 : 1) }, reach: 0, lunge: 0 } : {}) });
+      lunge: d > w.reach * 0.7 && d < w.reach + 1.6 ? 6 : 1.2 });
     if (you.w.styles[you.combo] === 'spin') { you.move.arc = 3.2; you.move.swing *= 1.6; }
   }
 }
@@ -119,6 +119,7 @@ world.onEmpty = (f, dx, dz, push) => {
   if (!f.minion) { world.slow = 1.1; if (f.boss) f.dropIn = 0; for (const o of world.foes) if (o !== f) world.fell(o, Math.random() - 0.5, Math.random() - 0.5, 5); result = 'won'; }
 };
 world.onTwoHanded = () => { noteT = 5; $('note').textContent = `${you.w.name} takes both hands, so your shield is put away. Pick up a one-handed weapon and it comes back.`; $('note').classList.remove('hidden'); };
+world.onStick = () => { director.bark(fresh(STICK.slice(0, 1), STICK), !foe?.boss); sfx.cackle(KING.voice); };
 let hurtT = 0, noteT = 0; world.onHurt = () => { hurtT = 1; };
 // a line he has not used yet; once all are used, the one he said longest ago. Remembered between visits.
 let said = []; try { said = JSON.parse(localStorage.getItem('kings-pit-said')) || []; } catch { /* storage is off */ }
@@ -276,7 +277,7 @@ function hud() {
   const on = state === 'fight' && foe; $('foe').style.opacity = on && result !== 'won' ? 1 : 0;
   if (on) { put('foeName', `${foe.name} <small>${foe.boss ? KING.stages[stage].title : foe.def.title}</small>`); [...$('foeBars').children].forEach((b, i) => { const k = foe.boss ? (i < 2 - stage ? 1 : i === 2 - stage ? foe.hp / foe.max : 0) : foe.hp / foe.max; b.firstChild.style.transform = `scaleX(${clamp(k, 0, 1)})`; }); }
   put('hearts', '♥'.repeat(Math.max(0, hearts)) + `<s>${'♥'.repeat(HEARTS - Math.max(0, hearts))}</s>`); $('hp').firstChild.style.transform = `scaleX(${clamp(you.hp / you.max, 0, 1)})`; $('stamina').firstChild.style.transform = `scaleX(${clamp(you.stamina / 100, 0, 1)})`;
-  put('gear', `${you.w.name}${you.guarded ? '<small>and a shield</small>' : you.w.two ? `<small>two-handed${you.shield ? ', shield put away' : ', no shield'}</small>` : ''}`);
+  put('gear', `${you.w.name}${you.w.stick ? `<small>just a stick${you.guarded ? ', and a shield' : ''}</small>` : you.guarded ? '<small>and a shield</small>' : you.w.two ? `<small>two-handed${you.shield ? ', shield put away' : ', no shield'}</small>` : ''}`);
   const d = you.limp <= 0 && (state === 'fight' || state === 'rest') && world.nearDrop();
   put('prompt', d ? `<b>E</b> ${d.kind === 'shield' ? 'Take the shield' : `Swap for ${WEAPONS[d.kind].name}${WEAPONS[d.kind].two ? ' (two-handed, no shield)' : ''}`}` : state === 'rest' ? (nearGong() ? '<b>Left click</b> Smack the gong' : 'Pick a weapon, then smack the gong with it when you are ready') : state === 'fight' && bout === 0 && clock < 14 && you.limp <= 0 ? 'Left click to swing, right click to block, Space to roll' : '');
   $('vignette').style.opacity = Math.max(hurtT * 0.7, state === 'fight' && you.hp < 30 ? 0.35 : 0);

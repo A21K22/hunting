@@ -41,7 +41,7 @@ export const WEAPONS = {
     build(g) { add(g, rod(0.035, 1.05), WOOD, 0, -0.15); axeHead(g, 0.72); } },
   hammer: { name: 'Great hammer', damage: 38, len: 1.3, reach: 2.3, wind: 0.46, swing: 0.2, rest: 0.36, arc: 1.0, push: 13, two: true, styles: ['slash', 'over', 'over'], heavy: true,
     build(g) { add(g, rod(0.045, 1.4), DARK, 0, -0.25); add(g, new THREE.BoxGeometry(0.62, 0.36, 0.36), STONE, 0, 1.15); for (const x of [-0.27, 0.27]) add(g, new THREE.BoxGeometry(0.06, 0.4, 0.4), 0x6d6a66, x, 1.15); } },
-  staff: { name: 'Mort’s staff', damage: 21, len: 1.35, reach: 1.9, wind: 0.32, swing: 0.16, rest: 0.26, arc: 0.9, push: 4, styles: ['cast', 'cast', 'cast'], casts: true,
+  staff: { name: 'Mort’s staff', damage: 9, len: 1.35, reach: 1.9, wind: 0.32, swing: 0.16, rest: 0.26, arc: 0.9, push: 4, styles: ['slash', 'back', 'over'], stick: true, // the magic was Mort's, not the staff's
     build(g) { add(g, rod(0.035, 1.6), 0x4d4038, 0, -0.5); const t = add(g, new THREE.TorusGeometry(0.15, 0.03, 8, 20, 4.6), 0x4d4038, 0, 1.24); t.rotation.z = 2.4; add(g, new THREE.SphereGeometry(0.09, 14, 10), 0x8fb3a0, 0, 1.24, 0, 0.35); } },
   katana: { name: 'Quiet blade', damage: 27, len: 1.1, reach: 2.1, wind: 0.17, swing: 0.13, rest: 0.15, arc: 1.05, push: 3, styles: ['slash', 'back', 'thrust'],
     build(g) { add(g, rod(0.028, 0.3), 0x3a3a44, 0, -0.15); add(g, new THREE.CylinderGeometry(0.08, 0.08, 0.02, 16), GOLD, 0, 0.16); const b = add(g, blade(0.06, 0.95, 0.02), 0xccd1d4, 0, 0.17, 0, 0.4); b.rotation.x = -0.05; } },
