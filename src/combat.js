@@ -1,5 +1,6 @@
 // The rules: who hits whom, what blocks what, things that fly, things on the floor, and how the foes think.
 import * as THREE from 'three';
+import { Beast } from './beasts.js';
 import { Fighter, RING, turnTo } from './fighter.js';
 import { WEAPONS, weaponMesh, shieldMesh, matte } from './weapons.js';
 import { MINIONS, LEVELS } from './roster.js';
@@ -22,17 +23,20 @@ class Puffs {
 }
 
 const SHOTS = {
-  egg: { r: 0.13, damage: 15, colour: 0xeee6d2, speed: 9, arc: true },
   orb: { r: 0.2, damage: 20, colour: 0x8fb3a0, speed: 6.5, home: 1.1 },
   fan: { r: 0.17, damage: 16, colour: 0x8fb3a0, speed: 7.5, spread: [-0.35, 0, 0.35] },
   stars: { r: 0.13, damage: 13, colour: 0xaab0b5, speed: 13, spread: [-0.16, 0, 0.16], spin: true },
+  fire: { r: 0.34, damage: 26, colour: 0xd98a4a, speed: 9.5, home: 0.5, hot: true },
+  flame: { r: 0.24, damage: 12, colour: 0xd98a4a, speed: 10.5, life: 0.72, hot: true, push: 2 },
   yours: { r: 0.2, damage: 1, colour: 0x8fb3a0, speed: 12, home: 1.6 },
 };
+
+const HOT = [0xe0954f, 0xd97b42, 0xf0c078, 0xc4623a].map((c) => new THREE.MeshBasicMaterial({ color: c })), FLAME = new THREE.IcosahedronGeometry(0.24, 1);
 
 export class World {
   constructor(scene, arena) { Object.assign(this, { scene, arena, level: LEVELS.medium, fighters: [], shots: [], rings: [], drops: [], you: null, slow: 0, shake: 0, stats: { parries: 0, hearts: 0, time: 0 } }); this.puffs = new Puffs(scene); }
   get foes() { return this.fighters.filter((f) => f.team === 'foe' && !f.dead); }
-  add(def, x, z) { const f = new Fighter(this.scene, def, x, z); if (f.team === 'foe') this.harden(f); this.fighters.push(f); return f; }
+  add(def, x, z) { const f = new (def.beast ? Beast : Fighter)(this.scene, def, x, z); if (f.team === 'foe') this.harden(f); this.fighters.push(f); return f; }
   harden(f) { const l = this.level; f.hp = f.max = Math.round(f.max * l.hp); f.speed *= l.speed; f.poise *= l.poise; }
   clear(keepYou = true) {
     for (const f of this.fighters) if (!(keepYou && f === this.you)) f.remove();
@@ -42,8 +46,9 @@ export class World {
 
   /* ----- hitting ----- */
   // returns true if it landed on something, even a shield
-  strike(by, on, { damage, push, dx, dz, melee, heavy }) {
+  strike(by, on, { damage, push, dx, dz, melee, heavy, how }) {
     if (on.dead || on.safe > 0 || on.asleep) return false;
+    if (on.team === 'you') on.lastHit = { by, how }; // so the light can explain it afterwards
     const mid = on.p.chest.clone(), facing = Math.abs(turnTo(on.yaw, Math.atan2(-dx, -dz))) < 1.2;
     if (on.blocking && facing && on.limp <= 0) {
       if (on.blockT < this.level.parry && on.team === 'you') {
@@ -60,13 +65,13 @@ export class World {
     this.hurt(on, damage, dx, dz, push, false, heavy); return true;
   }
   hurt(on, damage, dx, dz, push, blocked, heavy) {
-    on.hp -= damage; on.sinceHit = 0;
+    on.hp -= damage;
     if (!blocked) {
       const hard = Math.min(1, damage / 40); sfx.hit(on.pos, hard); this.puffs.at(on.p.chest, 0xd8c8a4, 5 + hard * 7, 2.4, 0.09); on.knock(dx, dz, push + damage * 0.08);
       this.shake = Math.max(this.shake, on.team === 'you' ? 0.25 + hard * 0.3 : hard * 0.25); if (hard > 0.5) this.slow = Math.max(this.slow, 0.06);
       on.hurtPoise += damage;
       if (on.hp > 0 && on.hurtPoise >= on.poise && !(on.firm > 0)) { on.hurtPoise = 0; if (on.team === 'foe' && !on.minion) { on.firm = 3; on.cool = Math.min(on.cool, 0.15); } on.stagger(on.team === 'you' ? 0.32 : 0.5, heavy || push > 11 ? 0.55 : 0); if (on.limp > 0.3) sfx.flop(on.pos); }
-      if (on.team === 'you') { this.onHurt?.(); on.safe = 0.35; }
+      if (on.team === 'you') { if (hard > 0.55) sfx.gasp(0.7); this.onHurt?.(); on.safe = 0.35; }
     }
     if (on.hp <= 0 && !on.dead) this.onEmpty(on, dx, dz, push);
   }
@@ -75,27 +80,34 @@ export class World {
     f.dropIn = 0.9;
   }
   swing(f) {
-    const m = f.move, fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+    const m = f.move, fx = Math.sin(f.yaw), fz = Math.cos(f.yaw); const late = m.late ?? (m.leap ? 0.7 : 0); if (f.t < m.swing * late) return; // still in the air: nothing to hit you with yet
     for (const o of this.fighters) {
       if (o.team === f.team || o.dead || m.struck.has(o)) continue;
       const x = o.pos.x - f.pos.x, z = o.pos.z - f.pos.z, d = Math.hypot(x, z) || 0.01;
       if (d - o.radius > m.reach || (d > 0.8 * f.size && Math.abs(turnTo(f.yaw, Math.atan2(x, z))) > m.arc)) continue;
       if (o.state === 'dodge' || o.safe > 0) continue;
       m.struck.add(o);
-      if (this.strike(f, o, { damage: m.damage, push: m.push, dx: x / d, dz: z / d, melee: true, heavy: m.heavy }) === 'parry') return;
+      const bump = m.leap && f.team === 'foe' && d < f.radius + o.radius + 0.5; // he landed on you, the weapon did not
+      if (this.strike(f, o, { damage: m.damage * (bump ? 0.3 : 1), push: m.push, dx: x / d, dz: z / d, melee: true, heavy: m.heavy, how: m.style }) === 'parry') return;
     }
   }
 
   /* ----- things that fly, spread or lie about ----- */
   shoot(f, kind, target, extra = {}) {
-    const s = SHOTS[kind], from = f.p.handR.clone().setY(Math.max(1.1, f.p.handR.y)), aim = target ? Math.atan2(target.pos.x - from.x, target.pos.z - from.z) : f.yaw;
+    const s = SHOTS[kind], from = f.muzzle?.() || f.p.handR.clone().setY(Math.max(1.1, f.p.handR.y)), aim = target ? Math.atan2(target.pos.x - from.x, target.pos.z - from.z) : f.yaw;
     for (const off of s.spread || [0]) {
       const a = aim + off, d = target ? Math.min(14, Math.hypot(target.pos.x - from.x, target.pos.z - from.z)) : 8, obj = new THREE.Mesh(kind === 'stars' ? new THREE.OctahedronGeometry(s.r * 1.3).scale(1, 0.2, 1) : new THREE.SphereGeometry(s.r, 14, 10), matte(s.colour, 0.5));
-      obj.castShadow = true; obj.position.copy(from); if (kind === 'egg') obj.scale.y = 1.3; this.scene.add(obj);
-      const v = V(Math.sin(a) * s.speed, 0, Math.cos(a) * s.speed); if (s.arc) { const t = d / s.speed; v.y = (1 - from.y) / t + 5 * t; } else v.y = -0.2;
-      this.shots.push({ ...s, kind, obj, v, by: f, team: f.team, life: 3.2, damage: s.damage * (f.def.power || 1) * (f.team === 'foe' ? this.level.damage : 1), ...extra });
+      obj.castShadow = true; obj.position.copy(from); if (s.hot) obj.material = HOT[Math.random() * HOT.length | 0]; this.scene.add(obj);
+      const v = V(Math.sin(a) * s.speed, 0, Math.cos(a) * s.speed); if (s.arc) { const t = d / s.speed; v.y = (1 - from.y) / t + 5 * t; } else v.y = from.y > 1.4 ? (0.9 - from.y) / Math.max(0.2, d / s.speed) : -0.2;
+      this.shots.push({ ...s, kind, obj, v, by: f, team: f.team, life: s.life || 3.2, damage: s.damage * (f.def.power || 1) * (f.team === 'foe' ? this.level.damage : 1), ...extra });
     }
-    kind === 'orb' || kind === 'fan' || kind === 'yours' ? sfx.cast(f.pos) : sfx.swing(f.pos);
+    if (kind === 'fire') sfx.flame(f.pos); else kind === 'orb' || kind === 'fan' || kind === 'yours' ? sfx.cast(f.pos) : sfx.swing(f.pos);
+  }
+  // a stretch of dragon breath: a stream of short-lived flames from the mouth
+  breathe(f, dt) {
+    f.puffT = (f.puffT || 0) - dt; if (f.puffT > 0) return; f.puffT = 0.045;
+    const m = f.move, s = SHOTS.flame, from = f.muzzle(), side = Math.atan2(from.x - f.pos.x, from.z - f.pos.z), a = f.yaw + turnTo(f.yaw, side) * 0.8 + (Math.random() - 0.5) * 0.3, obj = new THREE.Mesh(FLAME, HOT[Math.random() * HOT.length | 0]); obj.position.copy(from); this.scene.add(obj);
+    this.shots.push({ ...s, kind: 'flame', obj, v: V(Math.sin(a) * s.speed, m.show ? 2.5 + Math.random() * 2 : (0.7 - from.y) / 0.5 + Math.random() * 1.2, Math.cos(a) * s.speed), by: f, team: f.team, show: m.show, floor: 0.25, damage: s.damage * f.def.power * this.level.damage });
   }
   throwWeapon(f, target) {
     const kind = f.weapon, obj = weaponMesh(kind), from = f.p.handR.clone().setY(1.25); obj.position.copy(from); this.scene.add(obj);
@@ -103,10 +115,11 @@ export class World {
     this.shots.push({ r: 0.4, obj, v: V(Math.sin(a) * 15, 1.2, Math.cos(a) * 15), g: 3, by: f, team: f.team, life: 1.4, damage: WEAPONS[kind].damage * 1.7, push: 10, weapon: kind, tumble: true });
     f.arm('fists'); sfx.swing(f.pos, true);
   }
-  land(s) { this.scene.remove(s.obj); if (s.weapon) this.drop(s.weapon, s.obj.position); else this.puffs.at(s.obj.position, s.colour, 7, 2, 0.08); if (s.kind === 'egg') sfx.egg(s.obj.position); }
-  ring(f, max, damage) {
+  land(s) { this.scene.remove(s.obj); if (s.weapon) this.drop(s.weapon, s.obj.position); else if (s.kind !== 'flame') this.puffs.at(s.obj.position, s.colour, s.hot ? 22 : 7, s.hot ? 4 : 2, s.hot ? 0.16 : 0.08); }
+  // spared = whoever the blow itself already hit: nobody pays twice for one slam
+  ring(f, max, damage, spared) {
     const obj = new THREE.Mesh(new THREE.TorusGeometry(1, 0.09, 6, 48).rotateX(Math.PI / 2), matte(0xd9c8a0)), x = f.pos.x + Math.sin(f.yaw) * f.w.len * f.size * 0.8, z = f.pos.z + Math.cos(f.yaw) * f.w.len * f.size * 0.8;
-    obj.position.set(x, 0.08, z); this.scene.add(obj); this.rings.push({ obj, by: f, team: f.team, r: 0.6, max, damage, struck: new Set() }); sfx.slam(f.pos); this.shake = Math.max(this.shake, 0.45); this.puffs.at(V(x, 0.2, z), 0xc4ae86, 18, 4, 0.2, 0.7);
+    obj.position.set(x, 0.08, z); this.scene.add(obj); this.rings.push({ obj, by: f, team: f.team, r: 0.6, max, damage, struck: new Set(spared) }); sfx.slam(f.pos); this.shake = Math.max(this.shake, 0.45); this.puffs.at(V(x, 0.2, z), 0xc4ae86, 18, 4, 0.2, 0.7);
   }
   drop(kind, at) {
     if (kind === 'fists') return;
@@ -130,27 +143,28 @@ export class World {
       if (f.walkTo) { const x = f.walkTo.x - f.pos.x, z = f.walkTo.z - f.pos.z, d = Math.hypot(x, z); if (d < 0.15) { f.walkTo = null; f.wish.set(0, 0, 0); } else { f.wish.set(x / d, 0, z / d).multiplyScalar(Math.min(1, d * 2)); f.face = Math.atan2(x, z); } }
       f.tick(dt, !f.free);
       const m = f.move;
-      if (m && f.state === 'swing') this.swing(f);
-      if (m?.started) { m.started = false; if (m.shot) this.shoot(f, m.shot, f.team === 'you' ? f.aim : this.you, m.extra); if (m.summon) this.summon(f, m); if (m.throwIt) this.throwWeapon(f, f.aim); }
-      if (m?.ended) { m.ended = false; if (m.ring) this.ring(f, m.ring, m.damage * 0.75); }
-      if (f.dropIn > 0 && (f.dropIn -= dt) <= 0) { f.weaponObj.visible = false; this.drop(f.weapon, f.p.tip.clone().add(f.p.handR).multiplyScalar(0.5)); if (f.off) f.off.visible = false; if (f.shield) { f.shield.visible = false; if (!this.you.shield) this.drop('shield', f.p.handL); } }
+      if (m && f.state === 'swing') { this.swing(f); if (m.breath) this.breathe(f, dt); }
+      if (m?.started) { m.started = false; if (m.breath) sfx.flame(f.pos); if (m.style === 'roar' && f.def.beast) this.shake = Math.max(this.shake, 0.7); if (m.shot) this.shoot(f, m.shot, f.team === 'you' ? f.aim : this.you, m.extra); if (m.summon) this.summon(f, m); if (m.throwIt) this.throwWeapon(f, f.aim); }
+      if (m?.ended) { m.ended = false; if (m.ring) this.ring(f, m.ring, m.damage * 0.75, m.struck); }
+      if (f.dropIn > 0 && (f.dropIn -= dt) <= 0) { f.weaponObj.visible = false; this.drop(f.weapon, f.def.beast ? f.p.head : f.p.tip.clone().add(f.p.handR).multiplyScalar(0.5)); if (f.def.extra) this.drop(f.def.extra, f.p.hip); if (f.off) f.off.visible = false; if (f.shield) { f.shield.visible = false; if (!this.you.shield) this.drop('shield', f.p.handL); } }
       if (f.minion && f.dead && f.t > 2.2) { f.obj.position.y -= dt * 0.7; if (f.t > 3.4) { f.remove(); this.fighters.splice(this.fighters.indexOf(f), 1); } }
     }
     // nobody stands inside anybody
     for (let i = 0; i < this.fighters.length; i++) for (let j = i + 1; j < this.fighters.length; j++) {
       const a = this.fighters[i], b = this.fighters[j]; if (a.dead || b.dead || a.limp > 0 || b.limp > 0 || a.free || b.free) continue;
-      const x = b.pos.x - a.pos.x, z = b.pos.z - a.pos.z, d = Math.hypot(x, z) || 0.01, min = a.radius + b.radius + 0.12; if (d >= min) continue;
+      const x = b.pos.x - a.pos.x, z = b.pos.z - a.pos.z, d = Math.hypot(x, z) || 0.01, min = a.radius + b.radius + 0.12 + (a.snout?.(x, z) || 0) + (b.snout?.(-x, -z) || 0); if (d >= min) continue;
       const k = b.size / (a.size + b.size), e = min - d; a.pos.x -= x / d * e * k; a.pos.z -= z / d * e * k; b.pos.x += x / d * e * (1 - k); b.pos.z += z / d * e * (1 - k);
     }
     this.shots = this.shots.filter((s) => {
       const p = s.obj.position; s.life -= dt; if (s.arc) s.v.y -= 10 * dt; if (s.g) s.v.y -= s.g * dt;
       if (s.home) { const t = s.team === 'foe' ? this.you : this.nearest(p, 'foe'); if (t && !t.dead) { const want = V(t.pos.x - p.x, 0, t.pos.z - p.z).normalize().multiplyScalar(s.speed); const y = s.v.y; s.v.lerp(want, Math.min(1, s.home * dt)); s.v.y = y; if (p.y < 1) s.v.y = 0; } }
-      p.addScaledVector(s.v, dt); if (s.tumble) s.obj.rotation.set(1.2, Math.atan2(s.v.x, s.v.z), 0), s.obj.rotateX(-s.life * 16); else if (s.spin) s.obj.rotation.y += dt * 18;
+      p.addScaledVector(s.v, dt); if (s.kind === 'flame') { s.obj.scale.setScalar(Math.sin(Math.min(1, (0.8 - s.life) * 1.6) * Math.PI * 0.75) * 2.2 + 0.25); if (p.y < s.floor) { p.y = s.floor; s.v.y = 0; } if (s.show) { if (s.life > 0) return true; this.scene.remove(s.obj); return false; } }
+      if (s.tumble) s.obj.rotation.set(1.2, Math.atan2(s.v.x, s.v.z), 0), s.obj.rotateX(-s.life * 16); else if (s.spin) s.obj.rotation.y += dt * 18;
       for (const o of this.fighters) {
         if (o.team === s.team || o.dead || o.asleep) continue;
         const x = o.pos.x - p.x, z = o.pos.z - p.z; if (Math.hypot(x, z) > o.radius + s.r + 0.08 || p.y > 2.2 * o.size) continue;
         if (o.state === 'dodge' || o.safe > 0) continue;
-        const l = Math.hypot(s.v.x, s.v.z) || 1, got = this.strike(s.by, o, { damage: s.damage, push: s.push || 4, dx: s.v.x / l, dz: s.v.z / l });
+        const l = Math.hypot(s.v.x, s.v.z) || 1, got = this.strike(s.by, o, { damage: s.damage, push: s.push || 4, dx: s.v.x / l, dz: s.v.z / l, how: s.kind });
         if (got === 'parry' && !s.weapon) { s.team = 'you'; s.v.multiplyScalar(-1.5); s.v.y = 0; s.arc = false; s.home = 2.5; s.speed *= 1.5; s.damage *= 1.6; s.life = 2.5; return true; } // sent back
         this.land(s); return false;
       }
@@ -159,7 +173,7 @@ export class World {
     });
     this.rings = this.rings.filter((r) => {
       r.r += dt * 7.5; r.obj.scale.set(r.r, 1 + 1.4 * (1 - r.r / r.max), r.r);
-      for (const o of this.fighters) { if (o.team === r.team || o.dead || r.struck.has(o)) continue; const x = o.pos.x - r.obj.position.x, z = o.pos.z - r.obj.position.z, d = Math.hypot(x, z) || 0.01; if (Math.abs(d - r.r) > 0.42) continue; r.struck.add(o); if (o.state !== 'dodge') this.strike(r.by, o, { damage: r.damage, push: 9, dx: x / d, dz: z / d }); }
+      for (const o of this.fighters) { if (o.team === r.team || o.dead || r.struck.has(o)) continue; const x = o.pos.x - r.obj.position.x, z = o.pos.z - r.obj.position.z, d = Math.hypot(x, z) || 0.01; if (Math.abs(d - r.r) > 0.42) continue; r.struck.add(o); if (o.state !== 'dodge') this.strike(r.by, o, { damage: r.damage, push: 9, dx: x / d, dz: z / d, how: 'ring' }); }
       if (r.r < r.max) return true; this.scene.remove(r.obj); r.obj.geometry.dispose(); return false;
     });
     const t = performance.now() / 1000; for (const d of this.drops) d.halo.scale.setScalar(1 + Math.sin(t * 2.5) * 0.06);

@@ -24,7 +24,8 @@ export class Fighter {
     this.yaw = this.face = z > 0 ? Math.PI : 0;
     Object.assign(this, { state: 'idle', t: 0, combo: 0, comboT: 0, phase: Math.random() * 6, spin: 0, limp: 0, safe: 0, hurtPoise: 0, stamina: 100, blockT: 0,
       blocking: false, dead: false, talking: 0, mood: null, cool: 1, wobble: 1, seed: Math.random() * 99, blink: 2, blinkT: 0 });
-    this.radius = 0.36 * this.size;
+    this.bones = { spine: 0.45, neck: 0.49, tipOf: 'handR', arm: 0.72, leg: 0.68, girth: 0.22, wide: 0.36, ...this.shapeOf?.(def) };
+    this.radius = this.bones.wide * this.size;
     this.obj = new THREE.Group(); scene.add(this.obj);
     this.build(def.look || {});
     this.p = {}; this.v = {}; this.goal = {};
@@ -69,7 +70,7 @@ export class Fighter {
     if (on) { this.obj.add(this.shield); if (this.w.two && this.team === 'you') this.shield.visible = false; }
   }
   get guarded() { return !!this.shield?.visible; }
-  resize(k) { this.size = k; this.radius = 0.36 * k; }
+  resize(k) { this.size = k; this.radius = this.bones.wide * k; }
 
   // put every point exactly where it wants to be
   snap() { this.pose(); for (const k of PARTS) { this.p[k].copy(this.goal[k]); this.v[k].set(0, 0, 0); } this.draw(0.016); }
@@ -179,11 +180,15 @@ export class Fighter {
     if (this.w.two && !this.guarded && this.state !== 'dodge' && !this.mood && this.state !== 'stagger') { const l = Math.hypot(...dir); g.handL = [0, 1, 2].map((i) => g.handR[i] + dir[i] / l * 0.32); }
     if (this.talking > 0) g.head[1] += Math.abs(Math.sin(now * 9)) * 0.04;
 
+    const dl = Math.hypot(...dir) || 1, len = Math.max(0.15, this.w.len);
+    g.tip = g.handR.map((v, i) => v + dir[i] / dl * len);
+    this.plant(g, spin, tumble);
+  }
+  // from the body's own space into the arena
+  plant(g, spin = 0, tumble = 0) {
     this.spin = spin;
     const y = this.yaw + spin, fx = Math.sin(y), fz = Math.cos(y), k = this.size;
     const set = (v, [lx, ly, lz]) => v.set((-fz * lx + fx * lz) * k, ly * k, (fx * lx + fz * lz) * k);
-    const dl = Math.hypot(...dir) || 1, len = Math.max(0.15, this.w.len);
-    g.tip = g.handR.map((v, i) => v + dir[i] / dl * len);
     for (const p of PARTS) {
       set(this.goal[p], g[p]);
       if (tumble) { tmp.set(this.roll.z, 0, -this.roll.x); this.goal[p].y -= 0.6 * k; this.goal[p].applyAxisAngle(tmp, tumble); this.goal[p].y += 0.6 * k; }
@@ -202,18 +207,18 @@ export class Fighter {
       }
       p[k].addScaledVector(v[k], dt);
     }
-    const z = this.size, hold = (a, b, len, max, wa = 0.5) => {
+    const z = this.size, B = this.bones, hold = (a, b, len, max, wa = 0.5) => {
       tmp.subVectors(p[b], p[a]); const d = tmp.length() || 0.001; if (max && d < len) return;
       const e = (d - len) / d; p[a].addScaledVector(tmp, e * wa); p[b].addScaledVector(tmp, -e * (1 - wa));
       if (loose) { const rel = tmp2.subVectors(v[b], v[a]).dot(tmp) / (d * d); v[a].addScaledVector(tmp, rel * wa); v[b].addScaledVector(tmp, -rel * (1 - wa)); }
     };
     for (let i = 0; i < (loose ? 3 : 1); i++) {
-      hold('hip', 'chest', 0.45 * z); hold('chest', 'head', 0.49 * z, false, 0.3);
-      hold('handR', 'tip', Math.max(0.15, this.w.len) * z, false, loose ? 0.3 : 0);
-      if (loose) { hold('chest', 'handR', 0.72 * z, true, 0.3); hold('chest', 'handL', 0.72 * z, true, 0.3); hold('hip', 'footR', 0.68 * z, true, 0.3); hold('hip', 'footL', 0.68 * z, true, 0.3); }
+      hold('hip', 'chest', B.spine * z); hold('chest', 'head', B.neck * z, false, 0.3);
+      hold(B.tipOf, 'tip', (B.tip ?? Math.max(0.15, this.w.len)) * z, false, loose ? 0.3 : 0);
+      if (loose) { hold('chest', 'handR', B.arm * z, true, 0.3); hold('chest', 'handL', B.arm * z, true, 0.3); hold('hip', 'footR', B.leg * z, true, 0.3); hold('hip', 'footL', B.leg * z, true, 0.3); }
     }
     if (loose) for (const k of PARTS) {
-      const r = (k === 'head' ? 0.27 : k === 'chest' || k === 'hip' ? 0.22 : 0.08) * z;
+      const r = (k === 'head' ? 0.27 : k === 'chest' || k === 'hip' ? B.girth : 0.08) * z;
       if (p[k].y < this.floor + r) { p[k].y = this.floor + r; if (v[k].y < 0) v[k].y *= -0.28; v[k].x *= Math.exp(-7 * dt); v[k].z *= Math.exp(-7 * dt); }
       const d = Math.hypot(p[k].x, p[k].z); if (ring && d > RING + 0.2) { p[k].x *= (RING + 0.2) / d; p[k].z *= (RING + 0.2) / d; v[k].x *= -0.3; v[k].z *= -0.3; }
     }

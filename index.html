@@ -17,14 +17,15 @@
   <div id="foe"><div id="foeName"></div><div id="foeBars"></div></div>
   <div id="me"><div id="hearts"></div><div class="bar" id="hp"><i></i></div><div class="bar" id="stamina"><i></i></div></div>
   <div id="gear"></div>
-  <div id="controls"><span><b>WASD</b> move</span><span><b>Left click</b> attack</span><span><b>Right click</b> block</span><span><b>Space</b> roll</span><span><b>E</b> pick up</span><span><b>Q</b> throw weapon</span><span><b>N</b> music</span><span><b>Esc</b> pause</span><span><b>H</b> hide this</span></div>
+  <div id="controls"><span><b>WASD</b> move</span><span><b>Left click</b> attack</span><span><b>Right click</b> block</span><span><b>Space</b> roll</span><span><b>E</b> pick up</span><span><b>Q</b> throw weapon</span><span><b>M</b> sound on/off</span><span><b>Esc</b> pause</span><span><b>H</b> hide this</span></div>
   <div id="note" class="hidden"></div>
   <div id="prompt"></div>
 </div>
 <div id="barkBox" class="hidden"><div id="frame"></div><p id="bark"></p></div>
 <div id="card" class="hidden"><small id="cardTop"></small><strong id="cardName"></strong><span id="cardTitle"></span></div>
-<div id="talk" class="hidden"><b id="who"></b><p id="line"></p></div>
-<div id="skip" class="hidden">Click for next · X to skip</div>
+<div id="talk" class="hidden"><b id="who"></b><small>Click for next · X to skip</small><p id="line"></p></div>
+<div id="skip" class="hidden">X to skip</div>
+<button id="sound" type="button" aria-label="Mute all sound" aria-pressed="false"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
 <div id="vignette"></div>
 <div id="fade"></div>
 <div id="menu">
@@ -44,8 +45,9 @@
     <p id="credits">Made by <strong>Siddharth Mirchandani</strong> and <strong>Aarav Kumar</strong> for EECS 11</p>
   </footer>
 </div>
+<div id="guide" class="hidden" role="status"><i></i><p id="guideWhat"></p><p id="guideTip"></p><small>Click to carry on</small></div>
 <div id="pause" class="screen hidden"><h2>Paused</h2><div class="row"><button id="resume">Carry on</button><button id="quit" class="quiet">Quit to menu</button></div><p class="tip">Click anywhere to carry on. Your progress is saved at the start of each fight.</p></div>
-<div id="lost" class="screen hidden"><h2>Game over</h2><p id="lostText"></p><button id="retry">Back to the menu</button></div>
+<div id="lost" class="screen hidden"><h2>Game over</h2><p id="lostText"></p><p class="tip" id="lostTip"></p><button id="retry">Back to the menu</button></div>
 <div id="end" class="screen hidden"><h2 id="endTitle"></h2><p id="endText"></p><p class="tip">Made by Siddharth Mirchandani and Aarav Kumar for EECS 11</p><button id="again">Back to the menu</button></div>
 <script type="module" src="src/main.js"></script>
 </body>

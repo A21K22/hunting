@@ -37,20 +37,26 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--paper);outline-
 #me{left:26px;bottom:24px;width:270px}#hearts{font-size:38px;line-height:1;color:#c4655a;letter-spacing:5px;margin-bottom:6px}#hearts s{text-decoration:none;color:#2a231cb0}
 #hp{height:18px}#hp i{background:#86a06a}#stamina{height:9px;margin-top:5px;width:78%}#stamina i{background:var(--gold)}
 #gear{right:28px;bottom:26px;font-size:24px;text-align:right}#gear small{display:block;font-size:15px;opacity:.85}
-#controls{right:22px;top:20px;display:grid;gap:3px;background:#2a231c99;border-radius:10px;padding:10px 14px;font-size:15px}#controls span{display:grid;grid-template-columns:82px auto;gap:10px}#controls b{color:#e4cf9b;text-align:right}
+#controls{right:22px;top:76px;display:grid;gap:3px;background:#2a231c99;border-radius:10px;padding:10px 14px;font-size:15px}#controls span{display:grid;grid-template-columns:82px auto;gap:10px}#controls b{color:#e4cf9b;text-align:right}
 #controls.small span:not(:last-child){display:none}#controls.small span{grid-template-columns:auto auto}#controls.small span:last-child{font-size:0;align-items:center}#controls.small span:last-child b{font-size:15px}#controls.small span:last-child::after{content:'controls';font-size:15px}
 #note{left:50%;transform:translateX(-50%);bottom:24px;max-width:min(460px,36vw);text-align:center;font-size:18px;line-height:1.35;background:var(--paper);color:var(--ink);border-radius:10px;padding:10px 18px;text-shadow:none}
 #prompt{left:0;right:0;bottom:25%;text-align:center;font-size:23px}#prompt b{background:var(--paper);color:var(--ink);border-radius:5px;padding:1px 10px;margin:0 4px;text-shadow:none}
 #talk{position:fixed;z-index:8;left:50%;bottom:7%;transform:translateX(-50%);width:min(760px,calc(100vw - 40px));min-height:112px;padding:18px 26px 20px;background:var(--paper);color:var(--ink);border-radius:14px;border-bottom:6px solid var(--teal)}
 #talk.king{border-color:var(--red)}#talk.foe{border-color:var(--gold)}#talk b{font-size:17px;color:#6d5a45}#talk p{font-size:25px;line-height:1.35;margin-top:4px}
-#skip{position:fixed;z-index:8;right:24px;bottom:16px;font-size:15px;opacity:.8}
+#talk small{position:absolute;right:26px;top:19px;font-size:15px;color:#6d5a45}
+#skip{position:fixed;z-index:8;right:28px;bottom:36px;font-size:16px;text-shadow:0 1px 3px #000a}#talk:not(.hidden)~#skip{display:none}
+#sound{position:fixed;z-index:30;right:22px;top:18px;width:48px;height:48px;padding:0;display:grid;place-items:center;border-radius:10px;background:#2a231cd9;border-color:var(--gold);color:var(--paper)}#sound .off{display:none}#sound[aria-pressed=true]{background:var(--red)}#sound[aria-pressed=true] .off{display:inline}#sound[aria-pressed=true] .on{display:none}
 #barkBox{position:fixed;z-index:5;left:24px;top:80px;width:252px}#frame{display:none;width:252px;height:168px;border:4px solid var(--paper);border-radius:10px}
 #barkBox.inset #frame{display:block}.scene #barkBox{display:none}
 #bark{margin-top:6px;background:var(--paper);color:var(--ink);border-radius:10px;padding:9px 13px;font-size:18px;line-height:1.3}
 #card{position:fixed;z-index:7;left:0;right:0;top:15%;text-align:center;text-shadow:0 2px 8px #000a;animation:card 2.4s both}
 #card small{display:block;font-size:22px;color:#e4cf9b}#card strong{display:block;font-size:66px;line-height:1.05}#card span{font-size:26px}
 @keyframes card{0%{opacity:0;transform:translateY(14px)}14%,80%{opacity:1;transform:none}100%{opacity:0}}
+#guide{position:fixed;inset:0;z-index:12;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;background:radial-gradient(circle at 50% 36%,#33454af2 0,#171b1df7 46%);animation:lit .7s both}
+#guide i{width:22px;height:22px;border-radius:50%;background:#e6f3f1;box-shadow:0 0 26px 10px #a9d3d2a0,0 0 90px 34px #7fb4b750;margin-bottom:26px;animation:drift 3.4s ease-in-out infinite}
+#guideWhat{font-size:21px;color:#b9d0d0}#guideTip{font-size:clamp(24px,2.7vw,34px);line-height:1.35;max-width:22em;color:#eef6f4;animation:lit .8s .5s both}#guide small{position:absolute;bottom:34px;font-size:16px;color:#b9d0d0}
+@keyframes lit{0%{opacity:0}}@keyframes drift{50%{transform:translateY(-10px)}}@media(prefers-reduced-motion:reduce){#guide i{animation:none}}
 #vignette{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 52%,#7a3a32b0)}
 #fade{position:fixed;inset:0;z-index:15;background:#1d1814;opacity:0;pointer-events:none;transition:opacity .5s}
-@media(max-width:760px){#controls{top:70px;font-size:13px}#logo{font-size:0}#menu{background:#241d17cc}#keys{display:none}}
+@media(max-width:760px){#controls{font-size:13px}#logo{font-size:0}#menu{background:#241d17cc}#keys{display:none}}
 @media(max-height:560px){#keys{display:none}h1{font-size:52px}}

@@ -4,10 +4,10 @@ import { buildArena, THRONE } from './arena.js';
 import { Fighter, turnTo } from './fighter.js';
 import { World } from './combat.js';
 import { Director } from './director.js';
-import { FOES, KING, YOU, TAUNTS, KING_TAUNTS, KING_WINS, LOSSES, CHATTER, PARRIED, WEAK, HALFWAY, ENDING, LEVELS } from './roster.js';
+import { FOES, KING, YOU, TAUNTS, KING_TAUNTS, KING_WINS, LOSSES, CHATTER, PARRIED, WEAK, HALFWAY, ENDING, LEVELS, lesson } from './roster.js';
 import { WEAPONS } from './weapons.js';
 import { crownMesh } from './looks.js';
-import { initAudio, hush, listen, sfx, music } from './audio.js';
+import { initAudio, hush, listen, sfx, music, sound, mood as crowdMood } from './audio.js';
 
 const $ = (id) => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp;
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -24,11 +24,13 @@ let foe = null, state = 'menu', hearts = HEARTS, playerName = 'Gladiator', bout 
 let cardT = 0;
 const cam = { yaw: Math.PI, pitch: 0.2, at: V(0, 1.4, 6) };
 const director = new Director(camera, (who) => (who === 'king' ? king : who === 'you' ? you : foe));
-const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 4).rotateX(Math.PI), new THREE.MeshStandardMaterial({ color: 0xe9d9a6, roughness: 0.8 })); arrow.visible = false; scene.add(arrow);
+const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.38, 4).rotateX(Math.PI), new THREE.MeshStandardMaterial({ color: 0xd9902f, roughness: 0.8 })); arrow.visible = false; scene.add(arrow);
+// the same arrow, a little larger, inside out and white: an outline
+{ const o = new THREE.Mesh(new THREE.ConeGeometry(0.245, 0.55, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, fog: false, toneMapped: false })); o.position.y = 0.035; arrow.add(o); arrow.scale.setScalar(1.35); }
 
 /* ---------- input ---------- */
 // Grabbing the mouse. Browsers refuse for about a second after Esc, so keep asking for a while after a click.
-const isLocked = () => document.pointerLockElement === renderer.domElement, isLive = () => ['scene', 'fight', 'rest'].includes(state);
+const isLocked = () => document.pointerLockElement === renderer.domElement, isLive = () => ['scene', 'fight', 'cheer', 'rest'].includes(state);
 let asking = 0;
 async function lock() {
   if (asking || isLocked()) return; asking = performance.now(); $('resume').textContent = 'One moment...';
@@ -43,6 +45,11 @@ function unpause() { paused = false; hush(false); $('pause').classList.add('hidd
 document.addEventListener('pointerlockchange', () => { if (isLocked()) { if (paused) unpause(); } else pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 $('quit').addEventListener('click', (e) => { e.stopPropagation(); location.reload(); }); $('pause').addEventListener('click', lock); // anywhere on the screen
+// the sound button, always in the corner. Keys M and N do the same while the mouse is busy
+const showSound = () => { $('sound').setAttribute('aria-pressed', sound.muted); $('sound').title = sound.muted ? 'Turn sound on (M)' : 'Turn sound off (M)'; };
+const flipSound = () => { sound.toggle(); showSound(); };
+$('sound').addEventListener('click', (e) => { e.stopPropagation(); flipSound(); $('sound').blur(); }); $('sound').addEventListener('mousedown', (e) => e.stopPropagation()); showSound();
+for (const k of ['pointerdown', 'keydown']) addEventListener(k, () => initAudio(), { once: true }); // browsers stay silent until you touch something
 addEventListener('mousemove', (e) => { if (!isLive() || paused || director.on) return; mouseT = 0; cam.yaw -= e.movementX * 0.0026; cam.pitch = clamp(cam.pitch + e.movementY * 0.002, -0.12, 0.75); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousedown', (e) => { if (paused || !isLive()) return; if (!isLocked() && !asking) { lock(); return; } if (director.on) { director.press(); return; } if (e.button === 0) keys.hit = 0.25; if (e.button === 2) keys.block = true; });
@@ -50,10 +57,10 @@ addEventListener('mouseup', (e) => { if (e.button === 2) keys.block = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('keydown', (e) => {
+  if ((e.code === 'KeyM' || e.code === 'KeyN') && !e.repeat && e.target.id !== 'name') { flipSound(); return; }
   if (state === 'menu') { if (e.code === 'Enter' && e.target.id === 'name') $('start').click(); return; }
   if (e.code === 'Escape' && !isLocked()) { pause(); return; }
   if (paused) return; if (e.code === 'Space' || e.code === 'Tab') e.preventDefault(); if (e.repeat) return; keys[e.code] = true;
-  if (e.code === 'KeyN') music.toggle();
   if (e.code === 'KeyH') $('controls').classList.toggle('small');
   if (director.on) { if (e.code === 'KeyX') { director.skip = true; } else if (e.code === 'Space' || e.code === 'Enter') director.press(); return; }
   if (state !== 'fight' && state !== 'rest') return;
@@ -61,11 +68,16 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') use();
   if (e.code === 'KeyQ') keys.toss = 0.45;
 });
-const nearGong = () => Math.hypot(arena.gong.position.x - you.pos.x, arena.gong.position.z - you.pos.z) < 2.6;
+const gongGap = (p) => Math.hypot(arena.gong.position.x - p.x, arena.gong.position.z - p.z), toGong = () => Math.atan2(arena.gong.position.x - you.pos.x, arena.gong.position.z - you.pos.z);
+const nearGong = () => gongGap(you.pos) < you.w.reach + 1.2;
+// a swing, a thrown weapon or a spell: anything that lands on the gong rings it
+function smackGong() {
+  if (state !== 'rest' || result) return; const hit = (you.state === 'swing' && you.move.reach > 0 && gongGap(you.pos) < you.move.reach + 0.9 && Math.abs(turnTo(you.yaw, toGong())) < 1) || world.shots.some((s) => gongGap(s.obj.position) < 1);
+  if (hit) { arena.swingGong = 0.9; sfx.gong(); sfx.clang(arena.gong.position); world.shake = Math.max(world.shake, 0.35); world.puffs.at(V(arena.gong.position.x, 1.3, arena.gong.position.z), 0xf0e4c4, 12, 3, 0.07); result = 'next'; }
+}
 function use() {
   if (you.limp > 0) return;
   const d = world.nearDrop(); if (d) return world.take(d);
-  if (state === 'rest' && nearGong()) { arena.swingGong = 0.5; sfx.gong(); result = 'next'; }
 }
 
 /* ---------- you ---------- */
@@ -80,6 +92,7 @@ function control(dt) {
   you.wish.set((sy * f - cy * s) / n, 0, (cy * f + sy * s) / n);
   const target = aimAt(), near = target && Math.hypot(target.pos.x - you.pos.x, target.pos.z - you.pos.z) < 6.5;
   if (near) you.face = Math.atan2(target.pos.x - you.pos.x, target.pos.z - you.pos.z); else if (you.wish.lengthSq() > 0) you.face = Math.atan2(you.wish.x, you.wish.z); else if (you.blocking) you.face = cam.yaw;
+  if (state === 'rest' && !result && nearGong() && (keys.hit > 0 || you.state === 'wind')) you.face = toGong();
   keys.hit -= dt; keys.roll -= dt; keys.toss -= dt;
   if (you.limp > 0) return;
   you.blocking = !!keys.block && you.state === 'idle' && you.stamina > 0;
@@ -91,14 +104,14 @@ function control(dt) {
     keys.hit = 0; you.combo = chain || you.comboT > 0 ? (you.combo + 1) % 3 : 0;
     const w = you.w, last = you.combo === 2, d = target ? Math.hypot(target.pos.x - you.pos.x, target.pos.z - you.pos.z) - target.radius : 9;
     you.aim = target; you.attack({ style: w.styles[you.combo], wind: w.wind * (last ? 0.85 : 0.6), swing: w.swing, rest: w.rest * (last ? 1.5 : 1), reach: w.reach, arc: Math.max(w.arc, 0.6), damage: w.damage * (last ? 1.4 : 1), push: w.push * (last ? 1.5 : 1), heavy: w.heavy && last, turn: 16,
-      lunge: d > w.reach * 0.7 && d < w.reach + 1.6 ? 6 : 1.2, ...(w.casts && d > 1.6 ? { shot: 'yours', extra: { damage: w.damage * (last ? 1.4 : 1) }, reach: 0, lunge: 0 } : {}) });
+      lunge: d > w.reach * 0.7 && d < w.reach + 1.6 ? 6 : 1.2, ...(w.casts && d > 1.6 && !(state === 'rest' && nearGong()) ? { shot: 'yours', extra: { damage: w.damage * (last ? 1.4 : 1) }, reach: 0, lunge: 0 } : {}) });
     if (you.w.styles[you.combo] === 'spin') { you.move.arc = 3.2; you.move.swing *= 1.6; }
   }
 }
 world.onEmpty = (f, dx, dz, push) => {
   if (f === you) {
     if (result) { you.hp = 1; return; } // the fight is already decided
-    hearts--; world.stats.hearts++; sfx.heart(); you.hp = 0; world.fell(you, dx, dz, push); you.dropIn = 0; world.slow = 0.7; result = 'lost';
+    hearts--; world.stats.hearts++; sfx.heart(); you.hp = 0; world.fell(you, dx, dz, push); you.dropIn = 0; world.slow = 0.7; result = 'lost'; sfx.boo();
     return;
   }
   if (f.boss && stage < 2) { f.hp = 0; f.asleep = true; f.stagger(1.5, 1.3); f.knock(dx, dz, 9); world.slow = 0.6; result = 'stage'; return; }
@@ -129,6 +142,21 @@ function scene_() { state = 'scene'; you.wish.set(0, 0, 0); you.blocking = false
 function fight() { director.end(); state = 'fight'; result = null; barkT = 7; told = {}; cam.yaw = Math.atan2(foe.pos.x - you.pos.x, foe.pos.z - you.pos.z); cam.pitch = 0.2; bars(); }
 function freshYou() { if (you.dead || you.limp > 0) { you.dead = false; you.limp = 0; } you.asleep = false; you.go('idle'); you.hp = you.max; you.stamina = 100; you.safe = 0; you.mood = null; you.weaponObj.visible = true; you.place(0, 5.5, Math.PI); }
 
+// you won: a few seconds of glory before anybody says anything
+async function celebrate(what, big) {
+  director.hushBark(); sfx.ovation(); arena.cheer = 1.6; await director.wait(0.9);
+  state = 'cheer'; you.wish.set(0, 0, 0); you.blocking = false; keys.hit = keys.roll = keys.toss = 0; keys.block = false; if (!you.busy || you.state === 'rest') { you.go('idle'); you.mood = 'cheer'; }
+  sfx.triumph(big); card('Victory', what, 'The crowd goes wild'); let t = 0, next = 0; const span = big ? 4.2 : 3.1;
+  await director.until((dt) => { t += dt; arena.cheer = Math.max(arena.cheer, 1.3); if (you.state === 'idle' && you.limp <= 0) you.mood = 'cheer';
+    if ((next -= dt) < 0) { next = 0.08; for (let i = 0; i < 3; i++) world.puffs.at(V(you.pos.x + (Math.random() - 0.5) * 9, 4.5 + Math.random() * 2, you.pos.z + (Math.random() - 0.5) * 9), [0xa5574d, 0x5b8c93, 0xc9a95f, 0xefe6d2][Math.random() * 4 | 0], 1, 0.6, 0.06, -3); }
+    return t > span; });
+  you.mood = null; you.hp = you.max;
+}
+director.onLine = (f, text) => { // beasts do not mumble
+  const v = f.def.voice; if (!v?.beast) return; const loud = text === text.toUpperCase(); sfx.beast(f.pos, v.beast, { dur: loud ? 1.9 : 1, loud: loud ? 1.2 : 0.4, up: loud ? 1.45 : 1 });
+  if (loud) { world.shake = 0.8; f.attack({ style: f.lion ? 'roar' : 'breath', wind: 0.35, swing: 1.4, rest: 0.4, reach: 0, arc: 0, damage: 0, push: 0, still: true, breath: !f.lion, show: true }); }
+};
+
 async function play(from) {
   $('hud').classList.remove('hidden'); $('menu').classList.add('hidden'); const met = {}; bout = from;
   for (;;) {
@@ -149,19 +177,24 @@ async function meet(def, first) {
   }
   if (!foe.walkTo && foe.free) { if (!first) director.shot('gate'); foe.walkTo = V(0, 0, -6); }
   if (!director.skip) { director.shot('gate'); await director.until(() => director.skip || !foe.walkTo); }
-  foe.walkTo = null; foe.free = false; foe.place(0, -6, 0); arena.openGate(false); foe.cool = 1.2;
+  foe.walkTo = null; foe.free = false; foe.go('idle'); foe.place(0, -6, 0); arena.openGate(false); foe.cool = 1.2;
   for (const [i, k] of (def.minions || []).entries()) world.call(k, (i - (def.minions.length - 1) / 2) * 2.6, -7.6 + (i % 2) * 0.6);
-  card(`Fight ${bout + 1} of 9`, def.name, def.title); music.set('fight'); fight();
+  card(`Fight ${bout + 1} of 9`, def.name, def.title); music.set(def.tune || 'fight'); fight();
   await director.until(() => result === 'won' || result === 'lost');
   if (result === 'lost') { await loss(); return false; }
-  await director.wait(2.1); scene_(); music.set('calm'); hearts = Math.min(HEARTS, hearts + 1); you.hp = you.max; you.asleep = false;
+  await celebrate(`${def.name} is beaten`); scene_(); music.set('calm'); hearts = Math.min(HEARTS, hearts + 1); you.hp = you.max; you.asleep = false;
   await director.wait(0.1); await director.script(def.after); director.end(); return true;
 }
+// after a fall: the pit goes dark and a small light says what happened and what to try. Click to get on with it
+async function guide() {
+  const l = lesson(foe, you.lastHit), tip = fresh(...l.tips.filter((p) => p.length)); $('guideWhat').textContent = `You died. ${l.what}`; $('guideTip').textContent = tip; $('guide').classList.remove('hidden'); sfx.guide(); music.set('none');
+  let t = 0, go = false; director.press = () => { if (t > 0.5) go = true; }; await director.until((dt) => (t += dt) > 3.5 + tip.length * 0.05 || go || director.skip); delete director.press; $('guide').classList.add('hidden'); return tip;
+}
 async function loss() {
-  await director.wait(1.6); scene_();
+  await director.wait(1.4); scene_(); const tip = await guide(); music.set('calm');
   if (hearts > 0) { await director.say('king', fresh(bout < FOES.length ? TAUNTS : KING_TAUNTS)); $('fade').style.opacity = 1; await director.wait(0.8); $('fade').style.opacity = 0; director.end(); return; }
   await director.say('king', fresh(foe === king ? KING_WINS : LOSSES)); director.end();
-  state = 'lost'; { const at = bout; bout = 0; save(); bout = at; } $('lostText').textContent = `${foe.name} took your last heart. A new run starts from the first fighter.`; $('lost').classList.remove('hidden'); document.exitPointerLock?.();
+  state = 'lost'; { const at = bout; bout = 0; save(); bout = at; } $('lostText').textContent = `${foe.name} took your last heart. A new run starts from the first fighter.`; $('lostTip').textContent = tip; $('lost').classList.remove('hidden'); document.exitPointerLock?.();
   await new Promise((go) => { $('retry').onclick = go; }); $('lost').classList.add('hidden');
 }
 // a breather: swap weapons, then ring the gong
@@ -194,7 +227,7 @@ async function finale(first) {
 }
 async function ending() {
   try { localStorage.removeItem('kings-pit'); } catch { /* fine */ }
-  await director.wait(1.9); scene_(); music.set('calm'); director.hushBark(); world.stats.time = clock;
+  await celebrate('The king has fallen', true); scene_(); music.set('calm'); world.stats.time = clock;
   // he sits up for a last word
   king.dead = false; king.limp = 0; king.go('idle'); king.asleep = true; king.mood = 'kneel'; if (you.limp > 0) you.limp = 0; you.hp = you.max;
   const a = Math.atan2(you.pos.x - king.pos.x, you.pos.z - king.pos.z); you.asleep = false; if (Math.hypot(you.pos.x - king.pos.x, you.pos.z - king.pos.z) < 2.4) you.walkTo = V(king.pos.x + Math.sin(a) * 2.8, 0, king.pos.z + Math.cos(a) * 2.8).clampLength(0, 11); king.yaw = king.face = a;
@@ -229,7 +262,7 @@ $('start').addEventListener('click', () => enter(0)); $('continue').addEventList
 
 /* ---------- the landing page: everybody lined up, you in front ---------- */
 const sway = { x: 0, y: 0, tx: 0, ty: 0 }; addEventListener('pointermove', (e) => { sway.tx = e.clientX / innerWidth - 0.5; sway.ty = e.clientY / innerHeight - 0.5; });
-FOES.forEach((d, i) => { const a = (i - 4) * 0.2, f = world.add(d, Math.sin(a) * 9.2, 5.6 - Math.cos(a) * 9.2 + (i % 2) * 1.1); f.asleep = true; f.yaw = f.face = -a * 0.5; f.snap(); });
+[0, 4, 3, 2, 1, 5, 8, 6, 7].forEach((n, i) => { const d = FOES[n], a = (i - 4) * 0.2, f = world.add(d, Math.sin(a) * 9.2, 5.6 - Math.cos(a) * 9.2 + (i % 2) * 1.1); f.asleep = true; f.yaw = f.face = -a * 0.5; f.snap(); });
 you.place(0.15, 5.9, -0.18);
 let cheerT = 1;
 function portrait(dt) {
@@ -243,12 +276,12 @@ function portrait(dt) {
 const seen = {}; const put = (id, html) => { if (seen[id] !== html) { seen[id] = html; $(id).innerHTML = html; } };
 function bars() { const n = foe?.boss ? 3 : 1; put('foeBars', '<div class="bar"><i></i></div>'.repeat(n)); }
 function hud() {
-  const on = state === 'fight' && foe; $('foe').style.opacity = on ? 1 : 0;
+  const on = state === 'fight' && foe; $('foe').style.opacity = on && result !== 'won' ? 1 : 0;
   if (on) { put('foeName', `${foe.name} <small>${foe.boss ? KING.stages[stage].title : foe.def.title}</small>`); [...$('foeBars').children].forEach((b, i) => { const k = foe.boss ? (i < 2 - stage ? 1 : i === 2 - stage ? foe.hp / foe.max : 0) : foe.hp / foe.max; b.firstChild.style.transform = `scaleX(${clamp(k, 0, 1)})`; }); }
   put('hearts', '♥'.repeat(Math.max(0, hearts)) + `<s>${'♥'.repeat(HEARTS - Math.max(0, hearts))}</s>`); $('hp').firstChild.style.transform = `scaleX(${clamp(you.hp / you.max, 0, 1)})`; $('stamina').firstChild.style.transform = `scaleX(${clamp(you.stamina / 100, 0, 1)})`;
   put('gear', `${you.w.name}${you.guarded ? '<small>and a shield</small>' : you.w.two ? `<small>two-handed${you.shield ? ', shield put away' : ', no shield'}</small>` : ''}`);
   const d = you.limp <= 0 && (state === 'fight' || state === 'rest') && world.nearDrop();
-  put('prompt', d ? `<b>E</b> ${d.kind === 'shield' ? 'Take the shield' : `Swap for ${WEAPONS[d.kind].name}${WEAPONS[d.kind].two ? ' (two-handed, no shield)' : ''}`}` : state === 'rest' ? (nearGong() ? '<b>E</b> Ring the gong' : 'Pick a weapon, then ring the gong when you are ready') : state === 'fight' && bout === 0 && clock < 14 && you.limp <= 0 ? 'Left click to swing, right click to block, Space to roll' : '');
+  put('prompt', d ? `<b>E</b> ${d.kind === 'shield' ? 'Take the shield' : `Swap for ${WEAPONS[d.kind].name}${WEAPONS[d.kind].two ? ' (two-handed, no shield)' : ''}`}` : state === 'rest' ? (nearGong() ? '<b>Left click</b> Smack the gong' : 'Pick a weapon, then smack the gong with it when you are ready') : state === 'fight' && bout === 0 && clock < 14 && you.limp <= 0 ? 'Left click to swing, right click to block, Space to roll' : '');
   $('vignette').style.opacity = Math.max(hurtT * 0.7, state === 'fight' && you.hp < 30 ? 0.35 : 0);
 }
 
@@ -266,11 +299,14 @@ function update(real) {
   world.slow -= real; const dt = real * (world.slow > 0 ? 0.3 : 1), live = state === 'fight' || state === 'rest';
   if (live) control(dt); else if (state !== 'menu' && !you.walkTo) you.wish.set(0, 0, 0);
   if (state === 'fight') { clock += real; if ((barkT -= real) < 0 && result === null) bark(foe.boss ? fresh(KING.stages[stage].barks) : fresh(foe.def.barks, CHATTER)); if (you.hp < 28 && you.hp > 0) remark('weak', WEAK); if (foe.hp < foe.max / 2) remark('half', HALFWAY); }
-  you.sinceHit = (you.sinceHit ?? 9) + dt; if (!you.dead && !you.asleep && you.hp > 0) you.hp = Math.min(you.max, you.hp + dt * (state === 'rest' ? 20 : (you.sinceHit > 3 ? 4 : 0.8) * world.level.heal));
+  if (state === 'cheer') you.hp = Math.min(you.max, you.hp + real * 45); // wounds only close while they are cheering for you
   world.update(dt, state === 'fight' && result !== 'won'); if (!world.fighters.includes(king)) king.tick(dt, false);
   if (state === 'scene' || state === 'end') for (const f of world.fighters) if (f.dance) { f.face += dt * 1.6; }
   arena.update(dt); hurtT = Math.max(0, hurtT - real * 2);
   director.tick(real); director.tickBark(real); if (noteT > 0 && ((noteT -= real) <= 0 || director.on || !you.w.two)) { noteT = 0; $('note').classList.add('hidden'); } if (cardT > 0 && (cardT -= real) <= 0) $('card').classList.add('hidden');
+  crowdMood(clamp(arena.cheer, 0, 1), !!director.line || !!director.barking);
+  if (state === 'cheer') { cam.yaw += real * 0.85; cam.pitch += (0.12 - cam.pitch) * Math.min(1, real * 2); mouseT = 0; }
+  smackGong();
   if (state === 'menu') portrait(real);
   else if (!director.on && state !== 'end') follow(real);
   world.shake = Math.max(0, world.shake - real * 1.8); if (world.shake > 0) { const k = world.shake * world.shake * 0.22, t = performance.now() / 1000; camera.position.x += Math.sin(t * 61) * k; camera.position.y += Math.sin(t * 47) * k; }
