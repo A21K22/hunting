@@ -182,16 +182,16 @@ async function meet(def, first) {
   await celebrate(`${def.name} is beaten`); scene_(); music.set('calm'); hearts = Math.min(HEARTS, hearts + 1); you.hp = you.max; you.asleep = false;
   await director.wait(0.1); await director.script(def.after); director.end(); return true;
 }
-// after a fall: the pit goes dark and a small light says what happened and what to try. Click to get on with it
+// after a fall: the pit goes dark and a small light says what happened. Click to get on with it
 async function guide() {
-  const l = lesson(foe, you.lastHit), tip = fresh(...l.tips.filter((p) => p.length)); $('guideWhat').textContent = `You died. ${l.what}`; $('guideTip').textContent = tip; $('guide').classList.remove('hidden'); sfx.guide(); music.set('none');
-  let t = 0, go = false; director.press = () => { if (t > 0.5) go = true; }; await director.until((dt) => (t += dt) > 3.5 + tip.length * 0.05 || go || director.skip); delete director.press; $('guide').classList.add('hidden'); return tip;
+  $('guideWhat').textContent = lesson(foe, you.lastHit); $('guide').classList.remove('hidden'); sfx.guide(); music.set('none');
+  let t = 0, go = false; director.press = () => { if (t > 0.5) go = true; }; await director.until((dt) => (t += dt) > 3.6 || go || director.skip); delete director.press; $('guide').classList.add('hidden');
 }
 async function loss() {
-  await director.wait(1.4); scene_(); const tip = await guide(); music.set('calm');
+  await director.wait(1.4); scene_(); await guide(); music.set('calm');
   if (hearts > 0) { await director.say('king', fresh(bout < FOES.length ? TAUNTS : KING_TAUNTS)); $('fade').style.opacity = 1; await director.wait(0.8); $('fade').style.opacity = 0; director.end(); return; }
   await director.say('king', fresh(foe === king ? KING_WINS : LOSSES)); director.end();
-  state = 'lost'; { const at = bout; bout = 0; save(); bout = at; } $('lostText').textContent = `${foe.name} took your last heart. A new run starts from the first fighter.`; $('lostTip').textContent = tip; $('lost').classList.remove('hidden'); document.exitPointerLock?.();
+  state = 'lost'; { const at = bout; bout = 0; save(); bout = at; } $('lostText').textContent = `${foe.name} took your last heart. A new run starts from the first fighter.`; $('lost').classList.remove('hidden'); document.exitPointerLock?.();
   await new Promise((go) => { $('retry').onclick = go; }); $('lost').classList.add('hidden');
 }
 // a breather: swap weapons, then ring the gong

@@ -90,8 +90,8 @@ export const KING = { name: 'King Aldous', voice: { pitch: 74, size: 1.18, wobbl
 // resistance to being staggered, and the time you have to parry
 export const LEVELS = {
   easy: { name: 'Easy', damage: 0.7, hp: 1, speed: 1, wind: 1, rest: 1, poise: 1, parry: 0.2, crowd: 2 },
-  medium: { name: 'Medium', damage: 0.95, hp: 1.1, speed: 1.06, wind: 0.92, rest: 0.8, poise: 1.15, parry: 0.18, crowd: 2 },
-  hard: { name: 'Hard', damage: 1.2, hp: 1.2, speed: 1.14, wind: 0.84, rest: 0.6, poise: 1.4, parry: 0.15, crowd: 3 },
+  medium: { name: 'Medium', damage: 0.86, hp: 1.05, speed: 1.04, wind: 0.95, rest: 0.88, poise: 1.1, parry: 0.19, crowd: 2 },
+  hard: { name: 'Hard', damage: 1.08, hp: 1.14, speed: 1.11, wind: 0.87, rest: 0.68, poise: 1.3, parry: 0.16, crowd: 3 },
 };
 export const YOU = { name: 'You', voice: { pitch: 118, size: 1.04 }, hp: 100, speed: 4.7, team: 'you', poise: 30, weapon: 'wooden', look: { hat: 'gladiator', cloth: 0x4f7f86, skirt: 0x7a5a40, strap: 0x7a5a40, legs: 0xd9a981, boot: 0x7a5a40, belt: 0xb08d57 } };
 // The king says each line once before he repeats any (see fresh() in main.js).
@@ -178,23 +178,10 @@ export const HALFWAY = [
 ];
 export const ENDING = [['you', 'I hereby decree...'], ['you', '...that nobody has to fight anybody.'], ['king', 'BOO!'], ['you', '...except on Tuesdays.'], ['king', 'Long live the King!']];
 
-// What the light tells you when you fall: what got you, and what to try. how = the kind of hit; '*' = anything else.
+// What the light tells you when you fall: who got you, and with what.
 const HOW = { slash: 'swing', back: 'backswing', over: 'overhead smash', thrust: 'lunge', charge: 'charge', spin: 'spin', ride: 'flying broom', potion: 'potion', orb: 'spell', fan: 'spells', stars: 'throwing stars', roar: 'roar', ring: 'shockwave' };
-const TIPS = {
-  Barnaby: { over: 'When the pin goes up over his head, step to one side and hit him while he recovers.', '*': ['He swings slowly. Wait for him to miss, then take two hits and back away.', 'Hold right click to block. Block just as the pin arrives and he will be stunned.'] },
-  'Squire Percival': { thrust: 'He lunges from a few steps away. Roll sideways, never backwards.', '*': ['His shield only covers his front. Swing right after he does, while it is down.', 'Block at the last moment. A parry leaves him wide open, shield or not.'] },
-  Gruk: { charge: 'He puts his head down before he charges. Let him come, then roll sideways and hit his back.', over: 'When he jumps, do not back away. Roll under him.', ring: 'Roll as the shockwave reaches your feet, or stand well back when he roars.', '*': ['He swings in threes. Back off for all three, then step in.', 'He is strong but slow to recover. Two hits, then leave.'] },
-  Bjorn: { spin: 'You cannot out-hit the spin. Keep away until he stops, then he is dizzy and yours.', over: 'When he leaps, roll under him and hit his back.', '*': ['His axes come in threes. Block all three before you answer.', 'Save some stamina. An empty bar means your block breaks.'] },
-  'Ser Clankalot': { ring: 'The hammer makes the floor hit you. Roll as the ring reaches your feet.', over: 'Do not block the big hammer. Roll past it and hit him from behind.', '*': ['He is slow to turn. Keep walking around him.', 'He barely notices light hits. Take two, leave, and come back.'] },
-  Mort: { orb: 'Block an orb at the last moment and it flies back at him.', fan: 'The spells spread out as they travel. Stand far away and walk through the gaps.', '*': ['Run straight at Mort. He is weak up close and dangerous far away.', 'He will keep calling skeletons. Beat him, not them.'] },
-  Kage: { thrust: 'His shoulders go still just before he dashes. Roll the moment they do.', stars: 'The stars fly in a narrow fan. One step sideways is enough.', '*': ['He attacks in threes. Keep your guard up until the third.', 'Do not chase him. Let him come to you, and parry.'] },
-  'Big Olga': { ring: 'When the tree lands, roll through the ring it makes.', charge: 'She cannot turn while she charges. Let her get close, then roll sideways.', '*': ['Stay near her knees. The tree is worst at its tip.', 'The nephews go down quickly. Clear them before you turn to her.'] },
-  Grizelda: { ride: 'She cannot turn quickly on the broom. Wait until she is close, then roll to the side.', potion: 'Potions splash where they land. Move away from the green puff, not through it.', fan: 'Stand further back and slip between the spells, or block late to send one home.', '*': ['She vanishes when you get close and comes back behind you. Turn around and run at her.', 'After a broom ride she needs a moment. That is when to hit her.'] },
-  'King Aldous': { spin: 'He spins longer than you can block. Give him room until he stops.', ring: 'Roll through the ring when the sceptre hits the ground.', charge: 'Let him run at you, then roll sideways at the last moment.', thrust: 'He covers a lot of ground with that lunge. Roll to the side, not back.', '*': ['Your health comes back each time he loses a health bar. You only need to outlast one at a time.', 'He leaves a gap after his third swing. That is your moment.', 'The bigger he gets, the slower he recovers. Wait for the big swing.'] },
-  helpers: ['The small ones hurt you while you watch the big one. Clear them first.', 'Keep them all on one side of you. Never stand in the middle.'],
-};
 export function lesson(foe, hit) {
-  const by = hit?.by || foe, mine = TIPS[foe.name], how = HOW[hit?.how];
+  const by = hit?.by || foe, how = HOW[hit?.how];
   const who = by.minion ? (by.def.kind === 'twig' ? 'One of Olga’s nephews' : `A ${by.name.toLowerCase()}`) : by.name, a = /^(spells|throwing stars)$/.test(how) ? '' : /^[aeiou]/.test(how) ? 'an ' : 'a ';
-  return { what: `${who} got you${how ? ` with ${a}${how}` : ''}.`, tips: by.minion ? [TIPS.helpers, mine['*']] : [[mine[hit?.how]].filter(Boolean), mine['*']] };
+  return `${who} got you${how ? ` with ${a}${how}` : ''}.`;
 }
