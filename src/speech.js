@@ -13,10 +13,10 @@ export function prosody(f, text) {
     found.forEach((m, i) => {
       const k = found.length > 1 ? i / (found.length - 1) : 1, a = m.index, word = part.slice(0, a).match(/[a-z’']*$/i)[0] + part.slice(a).match(/^[a-z’']*/i)[0], caps = word.length > 1 && word === word.toUpperCase(), last = i === found.length - 1;
       let pitch = 1.08 - 0.16 * k, loud = 0.8, bend = 0.94, dur = 0.12; // a plain sentence drifts down
-      if (mark === 'shout') { pitch = 1.24 - 0.1 * k; loud = 1.12; bend = 0.9; }
-      if (mark === 'ask') { pitch = 0.98 + 0.34 * k * k; loud = 0.85; bend = last ? 1.35 : 1.03; }
+      if (mark === 'shout') { pitch = 1.14 - 0.1 * k; loud = 1.08; bend = 0.9; }
+      if (mark === 'ask') { pitch = 0.98 + 0.2 * k * k; loud = 0.85; bend = last ? 1.18 : 1.03; }
       if (mark === 'trail') { pitch = 0.98 - 0.2 * k; loud = 0.72 - 0.35 * k; bend = 0.88; dur = 0.17; }
-      if (caps) { pitch *= 1.22; loud = Math.max(loud * 1.2, 1.25); dur += 0.05; }
+      if (caps) { pitch *= 1.12; loud = Math.max(loud * 1.2, 1.25); dur += 0.05; }
       if (last) dur += 0.09;
       out.push({ at: start + a, pitch: pitch * state.pitch * (i % 2 ? 0.95 : 1.05), bend, dur, loud: loud * state.loud, vowel: VOWEL[m[0][0].toLowerCase()], shout: caps || (mark === 'shout' && loud > 1.1) });
     });

@@ -10,13 +10,13 @@ export const MINIONS = {
 };
 
 export const FOES = [
-  { name: 'Barnaby', voice: { pitch: 135, size: 1.05, rough: 0.1 }, title: 'the Baker', hp: 120, speed: 2.4, poise: 10, power: 0.7, weapon: 'pin', rest: [1.5, 2.5], keep: 2.2,
+  { name: 'Barnaby', voice: { pitch: 100, size: 1.1, rough: 0.1 }, title: 'the Baker', hp: 120, speed: 2.4, poise: 10, power: 0.7, weapon: 'pin', rest: [1.5, 2.5], keep: 2.2,
     look: { hat: 'chef', cloth: 0xcfc4ae, apron: 0xe6dfd0, fat: 1.3, sleeve: 0xcfc4ae, beard: 0x8a5a3a },
     moves: [slash({ rate: 2, wind: 0.75 }), over({ rate: 1, wind: 0.95, damage: 18 })],
     before: [['king', 'So. This is what passes for a gladiator these days.'], ['king', 'Nine fighters stand between you and my throne, little one. Nobody has met the tenth.'], ['you', 'Who is the tenth?'], ['king', 'Eat your breakfast first. Send in the baker!'], ['foe', 'I only came to deliver the bread!']],
     barks: ['My grandmother swings harder than that. She is a portrait.', 'Mind the hat! That is a good hat.', 'He makes a lovely sourdough, you know.', 'Careful! That pin has flattened better men than you!', 'You are losing to breakfast!', 'If he burns my rolls tonight, I am blaming you.', 'He proved that dough for two hours. He can outlast you.'],
     after: [['king', 'You have beaten up a baker. Shall I write you a song?'], ['king', 'Help yourself to his weapon. The dead do not need it. He is not dead, but he is not using it.']] },
-  { name: 'Squire Percival', voice: { pitch: 225, size: 0.86, wobble: 0.05 }, title: 'of the Third Row', hp: 175, speed: 3, poise: 16, power: 0.72, weapon: 'sword', shield: true, block: 0.62, rest: [1.1, 2], keep: 2.4,
+  { name: 'Squire Percival', voice: { pitch: 142, size: 0.96, wobble: 0.05 }, title: 'of the Third Row', hp: 175, speed: 3, poise: 16, power: 0.72, weapon: 'sword', shield: true, block: 0.62, rest: [1.1, 2], keep: 2.4,
     look: { hat: 'pot', cloth: 0x6c7f93, plate: 0x9aa0a4, legs: 0x5a6068 },
     moves: [slash({ rate: 2, wind: 0.55 }), { style: 'back', rate: 2, wind: 0.5 }, { style: 'thrust', rate: 1.5, near: 2.4, far: 4.5, wind: 0.6, lunge: 6 }],
     before: [['king', 'Percival has read four books about sword fighting.'], ['foe', 'Five, sire! And I wrote a summary!'], ['king', 'He hides behind that shield. Wait for him to swing, then make him regret literacy.']],
@@ -28,31 +28,31 @@ export const FOES = [
     before: [['king', 'Enough people. People are so... chatty.'], ['king', 'We found Gorefang under the castle. He ate the first eleven keepers. The twelfth left his fork behind.'], ['foe', 'GRRRRRRRRR...'], ['you', 'That is a lion.'], ['king', 'That is a very HUNGRY lion. Roll when he crouches!']],
     barks: ['Watch the crouch! He pounces from the crouch!', 'He is only playing. I think he is only playing.', 'Not the face! His face, I mean. It is a lovely face.', 'He broke that collar on his first day.', 'If he sits, throw nothing! He hates fetch!', 'Every tooth is as long as my attention span!', 'Get to his side! The front half is all knives!'],
     after: [['foe', 'Mrrrow...'], ['king', 'You tamed him? You TAMED him? I have the scars from trying to brush him!'], ['king', 'Take his claws. He grows new ones. It is horrifying.']] },
-  { name: 'Bjorn', voice: { pitch: 82, size: 1.18, rough: 0.7, loud: 1.3 }, title: 'Two-Axes', hp: 330, speed: 3.5, poise: 24, power: 0.72, weapon: 'axe', dual: true, rest: [0.8, 1.6], keep: 2.3,
+  { name: 'Bjorn', voice: { pitch: 80, size: 1.22, rough: 0.4, loud: 1.3 }, title: 'Two-Axes', hp: 330, speed: 3.5, poise: 24, power: 0.72, weapon: 'axe', dual: true, rest: [0.8, 1.6], keep: 2.3,
     look: { hat: 'horns', cloth: 0x7a6550, fur: 0xa08a6c, strap: 0x4a3a2e, fat: 1.15 },
     moves: [slash({ rate: 3, wind: 0.46, combo: ['back', 'over'] }), { style: 'spin', rate: 1.5, wind: 0.75, swing: 0.9, turns: 3, lunge: 3.6, steer: 2.5, reach: 2.1, arc: 3.2, rest: 1.0 }, over({ rate: 1.4, near: 3, far: 6, wind: 0.65, lunge: 7, leap: 0.9, damage: 26 })],
     before: [['king', 'Bjorn once asked for a second axe. Nobody was brave enough to say no.'], ['foe', 'ONE AXE FOR YOU. ONE AXE ALSO FOR YOU.'], ['king', 'When he starts spinning, do try to be somewhere else.']],
     barks: ['Round and round he goes!', 'He gets dizzy. We do not talk about it.', 'I am running out of sand for you to fall on.', 'Two axes! I only paid for one!', 'Wait for him to stop. He always stops. Usually.', 'He spun like that at my wedding. We lost a cake.', 'Somebody hold his beard!'],
     after: [['king', 'Nobody gets this far. I had money on you losing by Tuesday.'], ['you', 'I have not even warmed up.'], ['king', 'Oh, I LIKE that. I will hate destroying it.']] },
-  { name: 'Ser Clankalot', voice: { pitch: 98, size: 1.15, metal: true }, title: 'the Unreasonably Heavy', hp: 430, speed: 2.3, poise: 46, power: 0.6, weapon: 'hammer', size: 1.2, rest: [1, 1.8], keep: 2.8,
+  { name: 'Ser Clankalot', voice: { pitch: 86, size: 1.2, metal: true }, title: 'the Unreasonably Heavy', hp: 430, speed: 2.3, poise: 46, power: 0.6, weapon: 'hammer', size: 1.2, rest: [1, 1.8], keep: 2.8,
     look: { hat: 'bucket', cloth: 0x7f8589, plate: 0x9aa0a4, legs: 0x7f8589, sleeve: 0x8f9498, glove: 0x6d6a66, boot: 0x6d6a66, fat: 1.2 },
     moves: [slash({ rate: 2, wind: 0.75 }), over({ rate: 2, wind: 0.95, ring: 5.5 }), over({ rate: 1.4, near: 4, far: 9, wind: 0.95, lunge: 11, swing: 0.45, leap: 1.3, ring: 6.5, damage: 28 })],
     before: [['king', 'Nobody knows what is inside the armour.'], ['foe', '...clank.'], ['king', 'When that hammer lands, the FLOOR hits you. Roll through it. Very modern.']],
     barks: ['My floor! That was an expensive floor!', 'Roll, you turnip!', 'He weighs as much as my debts.', 'He takes a week to get into that and you want to rush him?', 'Do NOT block that! Oh, you blocked it.', 'There is a man in there somewhere. I think.', 'Wait for the big swing, then hit the tin!'],
     after: [['king', 'What was in the armour? Somebody look!'], ['foe', '...feelings...'], ['king', 'Put the helmet back on him. Put it BACK.']] },
-  { name: 'Mort', voice: { pitch: 158, size: 0.95, rough: 0.35, breath: 0.6 }, title: 'the Necromancer’s Apprentice', hp: 390, speed: 3, poise: 18, power: 0.85, weapon: 'staff', rest: [0.8, 1.6], keep: 6.5, minions: ['skeleton', 'skeleton'],
+  { name: 'Mort', voice: { pitch: 112, size: 1.04, rough: 0.2, breath: 0.6 }, title: 'the Necromancer’s Apprentice', hp: 390, speed: 3, poise: 18, power: 0.85, weapon: 'staff', rest: [0.8, 1.6], keep: 6.5, minions: ['skeleton', 'skeleton'],
     look: { hat: 'hood', cloth: 0x4f4a5c, skirt: 0x4f4a5c, sleeve: 0x4f4a5c, skin: 0xb8bfa8, beard: 0x5f5a66, fat: 0.95 },
     moves: [{ style: 'cast', rate: 3, near: 2.5, far: 16, wind: 0.65, shot: 'orb' }, { style: 'cast', rate: 1.6, near: 3, far: 16, wind: 0.85, shot: 'fan' }, slash({ rate: 2.5, wind: 0.5, damage: 18 }), { style: 'roar', rate: 1.8, near: 0, far: 16, wind: 1.1, summon: 'skeleton', most: 3, still: true }],
     before: [['king', 'Mort is still an apprentice. He keeps failing the written exam.'], ['foe', 'They are VERY strict about the footnotes!'], ['king', 'He brings friends. He has to dig them up first.']],
     barks: ['One of those is my uncle!', 'Get close to him! Wizards hate that!', 'He is marking his own homework again.', 'He failed the exam twice, you know. Both times fatally.', 'Hit the glowing thing back at him! I love that one!', 'They are only bones. You have some too. For now.', 'Do not let him start another one. It is crowded enough!'],
     after: [['king', 'Uncle Rupert, go back to bed.'], ['you', 'Three more?'], ['king', 'Three more. You will not hear the next one.']] },
-  { name: 'Kage', voice: { pitch: 120, size: 1, breath: 1, loud: 0.7 }, title: 'the Quiet One', hp: 320, speed: 4.4, poise: 20, power: 0.5, weapon: 'katana', rest: [1.1, 1.9], keep: 3.6, evade: 0.2, block: 0.08,
+  { name: 'Kage', voice: { pitch: 94, size: 1.08, breath: 1, loud: 0.7 }, title: 'the Quiet One', hp: 320, speed: 4.4, poise: 20, power: 0.5, weapon: 'katana', rest: [1.1, 1.9], keep: 3.6, evade: 0.2, block: 0.08,
     look: { hat: 'ninja', cloth: 0x3c4350, legs: 0x343a46, sleeve: 0x3c4350, belt: 0x9c5a50, boot: 0x343a46, fat: 0.9 },
     moves: [slash({ rate: 2, wind: 0.36, combo: ['back', 'thrust'] }), { style: 'thrust', rate: 2.4, near: 3.2, far: 9, wind: 0.55, lunge: 16, swing: 0.3, damage: 22 }, { style: 'throw', rate: 1.8, near: 4, far: 14, wind: 0.42, shot: 'stars' }],
     before: [['king', 'Kage has not spoken in fourteen years.'], ['foe', '...'], ['king', 'See? Riveting. Watch the shoulders. When they stop, you should start.']],
     barks: ['Where did he go? Oh. There.', 'He does my accounts, too. Silently.', 'Blink and you are soup!', 'He left his last fight before it started. And won.', 'I tried to give him a bell. He gave it back. While I slept.', 'Listen for him! No, that will not help. Forget I said it.', 'Keep that guard up! He loves a gap.'],
     after: [['foe', 'Ow.'], ['king', 'FOURTEEN YEARS! And that is what he goes with!'], ['king', 'Two left. I hope you like trees.']] },
-  { name: 'Big Olga', voice: { pitch: 112, size: 1.22, rough: 0.15, loud: 1.15 }, title: 'the Gardener', hp: 680, speed: 2.7, poise: 70, power: 0.56, weapon: 'trunk', size: 1.62, rest: [0.8, 1.5], keep: 3.4, minions: ['twig', 'twig'],
+  { name: 'Big Olga', voice: { pitch: 98, size: 1.24, rough: 0.15, loud: 1.15 }, title: 'the Gardener', hp: 680, speed: 2.7, poise: 70, power: 0.56, weapon: 'trunk', size: 1.62, rest: [0.8, 1.5], keep: 3.4, minions: ['twig', 'twig'],
     look: { hat: 'braids', cloth: 0x6f7d5b, legs: 0x5d5348, strap: 0x5a4334, fat: 1.25, skin: 0xe0b894, boot: 0x5a4334 },
     moves: [slash({ rate: 2.5, wind: 0.7, combo: ['back'] }), over({ rate: 2, wind: 0.9, ring: 7 }), { style: 'charge', rate: 1.6, near: 4, far: 11, wind: 0.8, lunge: 10, swing: 0.9, steer: 0.8, damage: 34 }, { style: 'spin', rate: 1.1, wind: 0.95, swing: 0.8, turns: 2, reach: 3, arc: 3.2, rest: 1.1 }],
     before: [['king', 'Olga does my hedges. She does not use shears.'], ['foe', 'You stepped on flower bed. On way in.'], ['you', 'I am so sorry.'], ['foe', 'You will be mulch.']],
@@ -66,7 +66,7 @@ export const FOES = [
     after: [['foe', 'Hrrrmmmm.'], ['king', 'No. No, that was the last one. That was ALL of them. That was a DRAGON!'], ['you', 'You said there was a tenth.'], ['king', '...So I did.']] },
 ];
 
-export const KING = { name: 'King Aldous', voice: { pitch: 124, size: 1.02, wobble: 0.07, nasal: true, loud: 1.1 }, title: 'the Bored', hp: 260, speed: 3.3, poise: 40, power: 0.6, weapon: 'royal', size: 1.12, rest: [0.7, 1.4], keep: 2.8, block: 0.25,
+export const KING = { name: 'King Aldous', voice: { pitch: 74, size: 1.18, wobble: 0.04, loud: 1.1 }, title: 'the Bored', hp: 260, speed: 3.3, poise: 40, power: 0.6, weapon: 'royal', size: 1.12, rest: [0.7, 1.4], keep: 2.8, block: 0.25,
   look: { hat: 'crown', cloth: 0x7a3f3f, legs: 0x4b3b42, fur: 0xe2dccd, cape: 0x8d4f48, sleeve: 0x7a3f3f, belt: 0xc3a058, fat: 1.12, brow: 0xd8d2c6 },
   before: [['king', 'Thirty years I have sat in this chair. Thirty years of watching other people have all the fun.'], ['king', 'Do you know why nobody has met the tenth?'], ['you', 'Because it is you.'], ['king', 'Because it is ME! Oh, you ruined it. Hold my goblet.']],
   landed: [['king', 'Mind the crown. It is load bearing.']],
@@ -93,7 +93,7 @@ export const LEVELS = {
   medium: { name: 'Medium', damage: 0.95, hp: 1.1, speed: 1.06, wind: 0.92, rest: 0.8, poise: 1.15, parry: 0.18, crowd: 2 },
   hard: { name: 'Hard', damage: 1.2, hp: 1.2, speed: 1.14, wind: 0.84, rest: 0.6, poise: 1.4, parry: 0.15, crowd: 3 },
 };
-export const YOU = { name: 'You', voice: { pitch: 172, size: 0.94 }, hp: 100, speed: 4.7, team: 'you', poise: 30, weapon: 'wooden', look: { hat: 'gladiator', cloth: 0x4f7f86, skirt: 0x7a5a40, strap: 0x7a5a40, legs: 0xd9a981, boot: 0x7a5a40, belt: 0xb08d57 } };
+export const YOU = { name: 'You', voice: { pitch: 118, size: 1.04 }, hp: 100, speed: 4.7, team: 'you', poise: 30, weapon: 'wooden', look: { hat: 'gladiator', cloth: 0x4f7f86, skirt: 0x7a5a40, strap: 0x7a5a40, legs: 0xd9a981, boot: 0x7a5a40, belt: 0xb08d57 } };
 // The king says each line once before he repeats any (see fresh() in main.js).
 export const TAUNTS = [
   'Get up! I have not finished my snack!',

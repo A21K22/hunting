@@ -53,7 +53,7 @@ export class Director {
   // every syllable the text has reached since last time
   speak(l) {
     const v = l.f.def.voice; if (!v || v.beast) return; let s = null; while (l.heard < l.say.length && l.say[l.heard].at <= l.n) s = l.say[l.heard++];
-    const now = performance.now(); if (s && (s.shout || now - (l.last || 0) > 75)) { l.last = now; sfx.mumble(v, s); }
+    const now = performance.now(); if (s && (s.shout || now - (l.last || 0) > 105)) { l.last = now; sfx.mumble(v, s); }
   }
 
   tick(dt) {

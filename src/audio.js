@@ -11,7 +11,7 @@ export function initAudio() {
     const ir = ctx.createBuffer(2, sr * 1.6, sr); for (let c = 0; c < 2; c++) { const x = ir.getChannelData(c); let s = 0; for (let i = 0; i < x.length; i++) { s += 0.3 * (Math.random() * 2 - 1 - s); x[i] = s * (1 - i / x.length) ** 3; } }
     room = new ConvolverNode(ctx, { buffer: ir }); room.connect(new GainNode(ctx, { gain: 0.7 })).connect(master);
     const bus = (gain) => { const g = new GainNode(ctx, { gain }); g.connect(master); return g; };
-    bandBus = bus(BAND); voiceBus = bus(1); crowdBus = bus(1);
+    bandBus = bus(BAND); voiceBus = new GainNode(ctx, { gain: 1 }); voiceBus.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1900, Q: 0.5 })).connect(master); /* takes the buzz off */ crowdBus = bus(1);
     voiceBus.connect(new GainNode(ctx, { gain: 0.25 })).connect(room); crowdBus.connect(new GainNode(ctx, { gain: 0.2 })).connect(room);
     band = setInterval(playBand, 60);
     seatCrowd();
@@ -111,7 +111,7 @@ export const sfx = {
     for (const [d, n, l] of run) { for (const k of [0, 4, 7]) tone(294 * 2 ** ((n + k) / 12), l, 0.075, { type: 'sawtooth', cut: 2100, delay: d, wet: 0.5, attack: 0.018 }); tone(147 * 2 ** (n / 12), l, 0.13, { type: 'sawtooth', cut: 700, delay: d, wet: 0.4, attack: 0.02 }); tone(110, 0.22, 0.32, { to: 52, delay: d }); }
     noise(5200, 1.6, 0.1, { type: 'highpass', delay: run.at(-1)[0], wet: 0.5 }); },
   // one mumbled syllable, shaped by whose mouth it is and how they are saying it
-  mumble(voice, s) { if (!ctx) return; const f = voice.pitch * s.pitch * (1 + rand(-1, 1) * (0.03 + (voice.wobble || 0))); syllable(ctx, voiceBus, noiseBuf, { ...voice, t: ctx.currentTime + 0.005, dur: s.dur, from: f, end: f * s.bend, vowel: s.vowel, rough: Math.min(1, (voice.rough || 0) + (s.shout ? 0.25 : 0)), gain: 0.62 * (voice.loud || 1) * s.loud }); },
+  mumble(voice, s) { if (!ctx) return; const f = voice.pitch * s.pitch * (1 + rand(-1, 1) * (0.03 + (voice.wobble || 0))); syllable(ctx, voiceBus, noiseBuf, { ...voice, t: ctx.currentTime + 0.005, dur: s.dur, from: f, end: f * s.bend, vowel: s.vowel, rough: Math.min(1, (voice.rough || 0) + (s.shout ? 0.12 : 0)), gain: 0.46 * (voice.loud || 1) * s.loud }); },
   // growl, snarl, bellow. deep: 1 is a lion, less is something larger
   beast(at, deep, { dur = 0.9, loud = 0.6, up = 1 } = {}) {
     if (!ctx) return; const t = ctx.currentTime, g = new GainNode(ctx, { gain: 1 }); out(g, at, 0.6);
