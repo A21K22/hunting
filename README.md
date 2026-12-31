@@ -14,13 +14,14 @@ Serve this folder with any static server and open it, for example `npx serve` or
 | Space | roll |
 | E | pick up a weapon or shield, ring the gong |
 | Q | throw your weapon |
-| N, Esc | music, pause |
+| N, Esc, H | music, pause, hide the controls list |
 
 ## Rules
 
+- Easy, Medium or Hard changes how much damage opponents do, how fast and often they attack, their health, and how quickly you heal.
 - Your health bar refills slowly, faster when you have not been hit for three seconds.
-- Emptying it costs one of your three hearts and you get back up with full health. Lose all three and you retry the same fight.
-- Winning a fight gives one heart back. Beaten fighters drop their weapon.
+- Emptying it costs one of your three hearts and restarts the current fight from the beginning. Lose all three and the run is over.
+- Winning a fight gives one heart back. Beaten fighters drop their weapon. Two-handed weapons (pitchfork, great hammer, tree, sceptre) put your shield away until you switch back.
 - The king has three health bars. He changes after each one.
 - Progress is saved in the browser after every fight.
 

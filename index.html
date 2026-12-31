@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The King’s Pit</title>
+<link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
@@ -14,6 +15,8 @@
   <div id="foe"><div id="foeName"></div><div id="foeBars"></div></div>
   <div id="me"><div id="hearts"></div><div class="bar" id="hp"><i></i></div><div class="bar" id="stamina"><i></i></div></div>
   <div id="gear"></div>
+  <div id="controls"><span><b>WASD</b> move</span><span><b>Left click</b> attack</span><span><b>Right click</b> block</span><span><b>Space</b> roll</span><span><b>E</b> pick up</span><span><b>Q</b> throw weapon</span><span><b>N</b> music</span><span><b>Esc</b> pause</span><span><b>H</b> hide this</span></div>
+  <div id="note" class="hidden"></div>
   <div id="prompt"></div>
 </div>
 <div id="barkBox" class="hidden"><div id="frame"></div><p id="bark"></p></div>
@@ -26,15 +29,16 @@
   <h1>The King’s Pit</h1>
   <p>Nine fighters. One bored king.</p>
   <input id="name" maxlength="16" placeholder="Your name" autocomplete="off">
+  <div id="levels" class="row" role="group" aria-label="Difficulty"><button data-level="easy">Easy</button><button data-level="medium">Medium</button><button data-level="hard">Hard</button></div>
   <div class="row"><button id="start">Enter the pit</button><button id="continue" class="hidden"></button></div>
   <div id="keys">
     <span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Left click</b> attack</span><span><b>Right click</b> block</span>
     <span><b>Space</b> roll</span><span><b>E</b> pick up</span><span><b>Q</b> throw weapon</span><span><b>N</b> music</span>
   </div>
-  <p class="tip">Block at the very last moment to parry. Your health creeps back when you stay out of trouble.</p>
+  <p class="tip">Block at the very last moment to parry. Run out of health and you lose a heart and restart that fight. Lose all three and it is over.</p>
 </div>
 <div id="pause" class="screen hidden"><h2>Paused</h2><p>Click to carry on</p></div>
-<div id="lost" class="screen hidden"><h2>Down and out</h2><p id="lostText"></p><button id="retry">Fight again</button></div>
+<div id="lost" class="screen hidden"><h2>Game over</h2><p id="lostText"></p><button id="retry">Back to the menu</button></div>
 <div id="end" class="screen hidden"><h2 id="endTitle"></h2><p id="endText"></p><button id="again">Back to the menu</button></div>
 <script type="module" src="src/main.js"></script>
 </body>

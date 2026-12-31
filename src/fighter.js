@@ -61,7 +61,7 @@ export class Fighter {
     this.weaponObj = weaponMesh(kind); this.obj.add(this.weaponObj);
     if (this.off) { this.obj.remove(this.off); this.off = null; }
     if (this.def.dual) { this.off = weaponMesh(kind); this.obj.add(this.off); }
-    if (this.w.two && this.shield && this.team === 'you') this.shield.visible = false; else if (this.shield) this.shield.visible = true;
+    if (this.shield) this.shield.visible = !(this.w.two && this.team === 'you'); // two-handed weapons leave no hand for it
   }
   shieldUp(on) {
     if (this.shield) this.obj.remove(this.shield);
@@ -176,7 +176,7 @@ export class Fighter {
     else if (this.mood === 'kneel') { for (const k of ['hip', 'chest', 'head']) g[k][1] -= 0.34; g.head[2] += 0.18; g.head[1] -= 0.08; g.footR = [0.15, 0.08, 0.35]; g.footL = [-0.15, 0.1, -0.45]; g.handR = [0.3, 0.75, 0.35]; g.handL = [-0.2, 0.5, 0.3]; dir = [0, -0.3, 1]; }
     else if (this.mood === 'crown') { g.handR = [0.16, 1.95, 0.05]; g.handL = [-0.16, 1.95, 0.05]; dir = [0.3, 1, 0]; }
     else if (this.talking > 0 && this.state === 'idle') g.handL = [-0.45, 1.2 + Math.sin(now * 8) * 0.14, 0.45];
-    if (this.w.two && this.state !== 'dodge' && !this.mood && this.state !== 'stagger') { const l = Math.hypot(...dir); g.handL = [0, 1, 2].map((i) => g.handR[i] + dir[i] / l * 0.32); }
+    if (this.w.two && !this.guarded && this.state !== 'dodge' && !this.mood && this.state !== 'stagger') { const l = Math.hypot(...dir); g.handL = [0, 1, 2].map((i) => g.handR[i] + dir[i] / l * 0.32); }
     if (this.talking > 0) g.head[1] += Math.abs(Math.sin(now * 9)) * 0.04;
 
     this.spin = spin;

@@ -2,11 +2,10 @@
 import * as THREE from 'three';
 import { Fighter, RING, turnTo } from './fighter.js';
 import { WEAPONS, weaponMesh, shieldMesh, matte } from './weapons.js';
-import { MINIONS } from './roster.js';
+import { MINIONS, LEVELS } from './roster.js';
 import { sfx } from './audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), pick = (a) => a[(Math.random() * a.length) | 0], between = ([a, b]) => a + Math.random() * (b - a);
-const PARRY = 0.2;
 
 /* ---------- dust and little stars ---------- */
 class Puffs {
@@ -31,9 +30,10 @@ const SHOTS = {
 };
 
 export class World {
-  constructor(scene, arena) { Object.assign(this, { scene, arena, fighters: [], shots: [], rings: [], drops: [], you: null, slow: 0, shake: 0, stats: { parries: 0, hearts: 0, time: 0 } }); this.puffs = new Puffs(scene); }
+  constructor(scene, arena) { Object.assign(this, { scene, arena, level: LEVELS.medium, fighters: [], shots: [], rings: [], drops: [], you: null, slow: 0, shake: 0, stats: { parries: 0, hearts: 0, time: 0 } }); this.puffs = new Puffs(scene); }
   get foes() { return this.fighters.filter((f) => f.team === 'foe' && !f.dead); }
-  add(def, x, z) { const f = new Fighter(this.scene, def, x, z); this.fighters.push(f); return f; }
+  add(def, x, z) { const f = new Fighter(this.scene, def, x, z); if (f.team === 'foe') this.harden(f); this.fighters.push(f); return f; }
+  harden(f) { const l = this.level; f.hp = f.max = Math.round(f.max * l.hp); f.speed *= l.speed; f.poise *= l.poise; }
   clear(keepYou = true) {
     for (const f of this.fighters) if (!(keepYou && f === this.you)) f.remove();
     this.fighters = keepYou && this.you ? [this.you] : [];
@@ -46,7 +46,7 @@ export class World {
     if (on.dead || on.safe > 0 || on.asleep) return false;
     const mid = on.p.chest.clone(), facing = Math.abs(turnTo(on.yaw, Math.atan2(-dx, -dz))) < 1.2;
     if (on.blocking && facing && on.limp <= 0) {
-      if (on.blockT < PARRY && on.team === 'you') {
+      if (on.blockT < this.level.parry && on.team === 'you') {
         this.stats.parries++; on.stamina = Math.min(100, on.stamina + 25); sfx.parry(on.pos); this.arena.cheer = Math.max(this.arena.cheer, 0.7); sfx.cheer(0.4); this.puffs.at(mid, 0xe9d9a6, 12, 3, 0.07); this.slow = 0.18; this.onParry?.();
         if (melee) { by.stagger(by.boss ? 0.9 : 1.3); by.knock(-dx, -dz, 4); }
         return 'parry';
@@ -93,7 +93,7 @@ export class World {
       const a = aim + off, d = target ? Math.min(14, Math.hypot(target.pos.x - from.x, target.pos.z - from.z)) : 8, obj = new THREE.Mesh(kind === 'stars' ? new THREE.OctahedronGeometry(s.r * 1.3).scale(1, 0.2, 1) : new THREE.SphereGeometry(s.r, 14, 10), matte(s.colour, 0.5));
       obj.castShadow = true; obj.position.copy(from); if (kind === 'egg') obj.scale.y = 1.3; this.scene.add(obj);
       const v = V(Math.sin(a) * s.speed, 0, Math.cos(a) * s.speed); if (s.arc) { const t = d / s.speed; v.y = (1 - from.y) / t + 5 * t; } else v.y = -0.2;
-      this.shots.push({ ...s, kind, obj, v, by: f, team: f.team, life: 3.2, damage: s.damage * (f.def.power || 1), ...extra });
+      this.shots.push({ ...s, kind, obj, v, by: f, team: f.team, life: 3.2, damage: s.damage * (f.def.power || 1) * (f.team === 'foe' ? this.level.damage : 1), ...extra });
     }
     kind === 'orb' || kind === 'fan' || kind === 'yours' ? sfx.cast(f.pos) : sfx.swing(f.pos);
   }
@@ -119,6 +119,7 @@ export class World {
   take(d) {
     const you = this.you; this.scene.remove(d.obj); this.drops.splice(this.drops.indexOf(d), 1); sfx.pickup();
     if (d.kind === 'shield') you.shieldUp(true); else { const old = you.weapon; you.arm(d.kind); this.drop(old, you.pos); }
+    if (you.shield && you.w.two) this.onTwoHanded?.();
   }
 
   /* ----- one tick of everything. thinking = are the foes allowed to act? ----- */
@@ -175,8 +176,8 @@ export class World {
 
   /* ----- what goes through a foe's head ----- */
   plan(f, m) {
-    const w = f.w, power = f.def.power || 1, z = f.size;
-    return { wind: w.wind, swing: w.swing, rest: w.rest * 1.5, arc: w.arc, push: w.push, heavy: w.heavy, ...m, reach: (m.reach ?? w.reach) * z, damage: (m.damage ?? w.damage) * power };
+    const w = f.w, l = this.level, power = (f.def.power || 1) * l.damage, z = f.size;
+    return { swing: w.swing, rest: w.rest * 1.5, arc: w.arc, push: w.push, heavy: w.heavy, ...m, wind: (m.wind ?? w.wind) * l.wind, reach: (m.reach ?? w.reach) * z, damage: (m.damage ?? w.damage) * power };
   }
   think(f, dt) {
     const you = this.you, x = you.pos.x - f.pos.x, z = you.pos.z - f.pos.z, d = Math.hypot(x, z) || 0.01, def = f.def;
@@ -190,10 +191,10 @@ export class World {
     if (threat && !f.saw) { f.saw = true; if (Math.random() < (def.evade || 0) && f.cool > 0.1) { const s = Math.random() < 0.5 ? 1 : -1; f.dodge(-z * s - x * 0.7, x * s - z * 0.7); return; } if (Math.random() < (def.block || 0)) { f.blocking = true; f.blockFor = 0.75; } }
     if (!threat) f.saw = false;
     const others = this.foes.filter((o) => o !== f && (o.state === 'wind' || o.state === 'swing')).length, down = you.dead || you.limp > 0 || you.asleep;
-    if (f.cool <= 0 && !f.blocking && !down && others < (f.minion ? 1 : 2)) {
+    if (f.cool <= 0 && !f.blocking && !down && others < (f.minion ? this.level.crowd - 1 : this.level.crowd)) {
       const can = f.moves.filter((m) => { const reach = (m.reach ?? f.w.reach) * f.size, far = m.far ?? reach * 0.92 + (m.lunge || 0) * (m.swing ?? f.w.swing) * 0.7; return d >= (m.near || 0) && d <= far && !(m.summon && this.foes.filter((o) => o.minion).length >= m.most - 1); });
       let r = Math.random() * can.reduce((s, m) => s + (m.rate || 1), 0);
-      for (const m of can) if ((r -= m.rate || 1) <= 0) { f.attack(this.plan(f, m)); f.cool = between(f.restFor || def.rest); if (Math.random() < 0.4) f.side = -(f.side || 1); return; }
+      for (const m of can) if ((r -= m.rate || 1) <= 0) { f.attack(this.plan(f, m)); f.cool = between(f.restFor || def.rest) * this.level.rest; if (Math.random() < 0.4) f.side = -(f.side || 1); return; }
     }
     // otherwise circle at arm's length, closing in when it is time to swing
     f.side ||= Math.random() < 0.5 ? 1 : -1; if (f.hitWall) f.side = -f.side;
