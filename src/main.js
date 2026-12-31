@@ -27,21 +27,31 @@ const director = new Director(camera, (who) => (who === 'king' ? king : who === 
 const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 4).rotateX(Math.PI), new THREE.MeshStandardMaterial({ color: 0xe9d9a6, roughness: 0.8 })); arrow.visible = false; scene.add(arrow);
 
 /* ---------- input ---------- */
-const lock = () => renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
-document.addEventListener('pointerlockchange', () => {
-  const locked = document.pointerLockElement === renderer.domElement, live = ['scene', 'fight', 'rest'].includes(state);
-  if (!locked && live && !paused) { paused = true; hush(true); $('pause').classList.remove('hidden'); for (const k in keys) keys[k] = false; you.blocking = false; }
-  else if (locked && paused) { paused = false; hush(false); $('pause').classList.add('hidden'); }
-});
-$('pause').addEventListener('click', lock);
-addEventListener('mousemove', (e) => { if (!document.pointerLockElement || paused || director.on) return; mouseT = 0; cam.yaw -= e.movementX * 0.0026; cam.pitch = clamp(cam.pitch + e.movementY * 0.002, -0.12, 0.75); });
+// Grabbing the mouse. Browsers refuse for about a second after Esc, so keep asking for a while after a click.
+const isLocked = () => document.pointerLockElement === renderer.domElement, isLive = () => ['scene', 'fight', 'rest'].includes(state);
+let asking = 0;
+async function lock() {
+  if (asking || isLocked()) return; asking = performance.now(); $('resume').textContent = 'One moment...';
+  while (!isLocked() && performance.now() - asking < 4000) {
+    try { await renderer.domElement.requestPointerLock(); } catch { /* too soon after Esc: ask again */ }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  asking = 0; $('resume').textContent = 'Carry on'; if (paused) unpause(); // even if this browser never allows it, let them play
+}
+function pause() { if (!isLive() || paused) return; paused = true; hush(true); $('pause').classList.remove('hidden'); for (const k in keys) keys[k] = false; you.blocking = false; }
+function unpause() { paused = false; hush(false); $('pause').classList.add('hidden'); }
+document.addEventListener('pointerlockchange', () => { if (isLocked()) { if (paused) unpause(); } else pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+$('quit').addEventListener('click', (e) => { e.stopPropagation(); location.reload(); }); $('pause').addEventListener('click', lock); // anywhere on the screen
+addEventListener('mousemove', (e) => { if (!isLive() || paused || director.on) return; mouseT = 0; cam.yaw -= e.movementX * 0.0026; cam.pitch = clamp(cam.pitch + e.movementY * 0.002, -0.12, 0.75); });
 addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('mousedown', (e) => { if (paused || state === 'menu') return; if (director.on) { director.press(); return; } if (e.button === 0) keys.hit = 0.25; if (e.button === 2) keys.block = true; });
+addEventListener('mousedown', (e) => { if (paused || !isLive()) return; if (!isLocked() && !asking) { lock(); return; } if (director.on) { director.press(); return; } if (e.button === 0) keys.hit = 0.25; if (e.button === 2) keys.block = true; });
 addEventListener('mouseup', (e) => { if (e.button === 2) keys.block = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('keydown', (e) => {
-  if (state === 'menu') { if (e.code === 'Enter') $('start').click(); return; }
+  if (state === 'menu') { if (e.code === 'Enter' && e.target.id === 'name') $('start').click(); return; }
+  if (e.code === 'Escape' && !isLocked()) { pause(); return; }
   if (paused) return; if (e.code === 'Space' || e.code === 'Tab') e.preventDefault(); if (e.repeat) return; keys[e.code] = true;
   if (e.code === 'KeyN') music.toggle();
   if (e.code === 'KeyH') $('controls').classList.toggle('small');
@@ -209,12 +219,25 @@ async function ending() {
 }
 
 const saved = load(); let level = LEVELS[saved?.level] ? saved.level : 'medium';
-function setLevel(k) { level = k; world.level = LEVELS[k]; for (const b of $('levels').children) b.setAttribute('aria-pressed', b.dataset.level === k); }
+const LEVEL_TEXT = { easy: 'For learning the ropes.', medium: 'They hit harder and give you less room.', hard: 'Fast, relentless and slow to forgive.' };
+function setLevel(k) { level = k; $('levelText').textContent = LEVEL_TEXT[k]; world.level = LEVELS[k]; for (const b of $('levels').children) b.setAttribute('aria-pressed', b.dataset.level === k); }
 for (const b of $('levels').children) b.addEventListener('click', () => setLevel(b.dataset.level)); setLevel(level);
 if (saved?.name) $('name').value = saved.name;
-if (saved?.bout > 0) { $('continue').textContent = `Continue: ${saved.bout < 9 ? `fight ${saved.bout + 1}` : 'the king'}, ${LEVELS[level].name}`; $('continue').classList.remove('hidden'); }
-function enter(from) { playerName = $('name').value.trim() || 'Gladiator'; director.playerName = playerName; initAudio(); lock(); if (from) { setLevel(LEVELS[saved.level] ? saved.level : 'medium'); hearts = clamp(saved.hearts || HEARTS, 1, HEARTS); if (WEAPONS[saved.weapon]) you.arm(saved.weapon); if (saved.shield) you.shieldUp(true); } play(from).catch((e) => { console.error(e); }); }
+if (saved?.bout > 0) { $('continue').textContent = `Continue ${saved.bout < 9 ? `fight ${saved.bout + 1}` : 'to the king'}`; $('continue').classList.remove('hidden'); }
+function enter(from) { playerName = $('name').value.trim() || 'Gladiator'; director.playerName = playerName; initAudio(); camera.clearViewOffset(); camera.fov = 58; camera.updateProjectionMatrix(); lock(); if (from) { hearts = clamp(saved.hearts || HEARTS, 1, HEARTS); if (WEAPONS[saved.weapon]) you.arm(saved.weapon); if (saved.shield) you.shieldUp(true); } play(from).catch((e) => { console.error(e); }); }
 $('start').addEventListener('click', () => enter(0)); $('continue').addEventListener('click', () => enter(saved.bout)); $('again').addEventListener('click', () => location.reload());
+
+/* ---------- the landing page: everybody lined up, you in front ---------- */
+const sway = { x: 0, y: 0, tx: 0, ty: 0 }; addEventListener('pointermove', (e) => { sway.tx = e.clientX / innerWidth - 0.5; sway.ty = e.clientY / innerHeight - 0.5; });
+FOES.forEach((d, i) => { const a = (i - 4) * 0.2, f = world.add(d, Math.sin(a) * 9.2, 5.6 - Math.cos(a) * 9.2 + (i % 2) * 1.1); f.asleep = true; f.yaw = f.face = -a * 0.5; f.snap(); });
+you.place(0.15, 5.9, -0.18);
+let cheerT = 1;
+function portrait(dt) {
+  const wide = innerWidth > 900; camera.fov = wide ? 36 : 50; camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * 0.21 : 0, 0, innerWidth, innerHeight);
+  sway.x += (sway.tx - sway.x) * Math.min(1, dt * 3); sway.y += (sway.ty - sway.y) * Math.min(1, dt * 3); const t = performance.now() / 1000;
+  camera.position.set(Math.sin(t * 0.18) * 0.5 + sway.x * 1.1, 2.0 - sway.y * 0.5, 11.9); camera.lookAt(0, 1.95, 0);
+  if ((cheerT -= dt) < 0) { cheerT = 1.6 + Math.random() * 1.6; const f = world.foes[(Math.random() * world.foes.length) | 0]; if (f && !f.mood) { f.mood = 'cheer'; director.wait(1.5).then(() => { if (state === 'menu') f.mood = null; }); } }
+}
 
 /* ---------- on screen ---------- */
 const seen = {}; const put = (id, html) => { if (seen[id] !== html) { seen[id] = html; $(id).innerHTML = html; } };
@@ -248,7 +271,7 @@ function update(real) {
   if (state === 'scene' || state === 'end') for (const f of world.fighters) if (f.dance) { f.face += dt * 1.6; }
   arena.update(dt); hurtT = Math.max(0, hurtT - real * 2);
   director.tick(real); director.tickBark(real); if (noteT > 0 && ((noteT -= real) <= 0 || director.on || !you.w.two)) { noteT = 0; $('note').classList.add('hidden'); } if (cardT > 0 && (cardT -= real) <= 0) $('card').classList.add('hidden');
-  if (state === 'menu') { const a = performance.now() * 0.00006; camera.position.set(Math.sin(a) * 9.5, 4.2, Math.cos(a) * 9.5); camera.lookAt(0, 2.4, -3); }
+  if (state === 'menu') portrait(real);
   else if (!director.on && state !== 'end') follow(real);
   world.shake = Math.max(0, world.shake - real * 1.8); if (world.shake > 0) { const k = world.shake * world.shake * 0.22, t = performance.now() / 1000; camera.position.x += Math.sin(t * 61) * k; camera.position.y += Math.sin(t * 47) * k; }
   if (arrow.visible) { arrow.position.set(arena.gong.position.x, 3 + Math.sin(performance.now() * 0.004) * 0.12, arena.gong.position.z); arrow.rotation.y += real * 1.5; }
@@ -258,7 +281,7 @@ function draw() {
   renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.render(scene, camera);
   const b = director.barking; if (!b?.inset || director.on) return;
   const h = king.p.head; kingCam.position.set(h.x + 0.7, h.y + 0.05, h.z + 3.3); kingCam.lookAt(h.x, h.y - 0.12, h.z);
-  const y = innerHeight - 22 - 168 + 4; renderer.setScissorTest(true); renderer.setScissor(28, y, 244, 160); renderer.setViewport(28, y, 244, 160); renderer.shadowMap.autoUpdate = false; renderer.render(scene, kingCam); renderer.shadowMap.autoUpdate = true; renderer.setScissorTest(false);
+  const box = $('frame').getBoundingClientRect(), y = innerHeight - box.bottom + 4; renderer.setScissorTest(true); renderer.setScissor(box.left + 4, y, 244, 160); renderer.setViewport(box.left + 4, y, 244, 160); renderer.shadowMap.autoUpdate = false; renderer.render(scene, kingCam); renderer.shadowMap.autoUpdate = true; renderer.setScissorTest(false);
 }
 const timer = new THREE.Clock(); let slowT = 0;
 renderer.setAnimationLoop(() => {

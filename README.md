@@ -2,6 +2,8 @@
 
 A gladiator battle dungeon in the browser, made with Three.js. Beat nine fighters one at a time, each harder than the last, then fight the king himself.
 
+Made by Siddharth Mirchandani and Aarav Kumar for EECS 11.
+
 ## Play
 
 Serve this folder with any static server and open it, for example `npx serve` or `python3 -m http.server`. There is no build step.

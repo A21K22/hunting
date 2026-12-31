@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A gladiator battle dungeon by Siddharth Mirchandani and Aarav Kumar, EECS 11.">
 <title>The King’s Pit</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="style.css">
@@ -12,6 +13,7 @@
 </head>
 <body>
 <div id="hud" class="hidden">
+  <div id="logo"><img src="logo.png" alt="">The King’s Pit</div>
   <div id="foe"><div id="foeName"></div><div id="foeBars"></div></div>
   <div id="me"><div id="hearts"></div><div class="bar" id="hp"><i></i></div><div class="bar" id="stamina"><i></i></div></div>
   <div id="gear"></div>
@@ -25,21 +27,26 @@
 <div id="skip" class="hidden">Click for next · X to skip</div>
 <div id="vignette"></div>
 <div id="fade"></div>
-<div id="menu" class="screen">
-  <h1>The King’s Pit</h1>
-  <p>Nine fighters. One bored king.</p>
-  <input id="name" maxlength="16" placeholder="Your name" autocomplete="off">
-  <div id="levels" class="row" role="group" aria-label="Difficulty"><button data-level="easy">Easy</button><button data-level="medium">Medium</button><button data-level="hard">Hard</button></div>
-  <div class="row"><button id="start">Enter the pit</button><button id="continue" class="hidden"></button></div>
-  <div id="keys">
-    <span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Left click</b> attack</span><span><b>Right click</b> block</span>
-    <span><b>Space</b> roll</span><span><b>E</b> pick up</span><span><b>Q</b> throw weapon</span><span><b>N</b> music</span>
-  </div>
-  <p class="tip">Block at the very last moment to parry. Run out of health and you lose a heart and restart that fight. Lose all three and it is over.</p>
+<div id="menu">
+  <main>
+    <h1><img src="logo.png" alt=""><span>The King’s Pit</span></h1>
+    <p id="tag">Nine fighters stand between you and a very bored king. Take their weapons. Then take his crown.</p>
+    <label for="name">Gladiator’s name</label>
+    <input id="name" maxlength="16" placeholder="Gladiator" autocomplete="off">
+    <div id="levels" role="group" aria-label="Difficulty"><button data-level="easy">Easy</button><button data-level="medium">Medium</button><button data-level="hard">Hard</button></div>
+    <p id="levelText"></p>
+    <div id="go"><button id="start">Enter the pit</button><button id="continue" class="hidden"></button></div>
+  </main>
+  <footer>
+    <div id="keys">
+      <span><b>WASD</b>move</span><span><b>Mouse</b>look</span><span><b>Left click</b>attack</span><span><b>Right click</b>block</span><span><b>Space</b>roll</span><span><b>E</b>pick up</span><span><b>Q</b>throw</span>
+    </div>
+    <p id="credits">Made by <strong>Siddharth Mirchandani</strong> and <strong>Aarav Kumar</strong> for EECS 11</p>
+  </footer>
 </div>
-<div id="pause" class="screen hidden"><h2>Paused</h2><p>Click to carry on</p></div>
+<div id="pause" class="screen hidden"><h2>Paused</h2><div class="row"><button id="resume">Carry on</button><button id="quit" class="quiet">Quit to menu</button></div><p class="tip">Click anywhere to carry on. Your progress is saved at the start of each fight.</p></div>
 <div id="lost" class="screen hidden"><h2>Game over</h2><p id="lostText"></p><button id="retry">Back to the menu</button></div>
-<div id="end" class="screen hidden"><h2 id="endTitle"></h2><p id="endText"></p><button id="again">Back to the menu</button></div>
+<div id="end" class="screen hidden"><h2 id="endTitle"></h2><p id="endText"></p><p class="tip">Made by Siddharth Mirchandani and Aarav Kumar for EECS 11</p><button id="again">Back to the menu</button></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
