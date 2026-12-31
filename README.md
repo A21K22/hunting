@@ -1,35 +1,34 @@
-# Neon Hunt
+# The King's Pit
 
-A fast Three.js hunting game on an alien desert. No build step.
+A gladiator battle dungeon in the browser, made with Three.js. Beat nine fighters one at a time, each harder than the last, then fight the king himself.
 
-## Run it on your computer
-    npx serve .
+## Play
 
-## Put it online
-1. On github.com create a new repository, then "uploading an existing file" and drag in everything in this folder.
-2. On vercel.com choose Add New > Project, import that repository, set Framework Preset to "Other", and Deploy.
-Every later push to GitHub redeploys automatically.
+Serve this folder with any static server and open it, for example `npx serve` or `python3 -m http.server`. There is no build step.
 
-## Modes
-- **Sunset**: 60 seconds on the clock. Kills buy time, and your bounty animal pays double. Golden rabbits are worth chasing.
-- **Midnight**: tigers and bears in growing waves. Three hearts.
+| Key | |
+| --- | --- |
+| WASD, mouse | move, look |
+| Left click | attack (three-hit combo) |
+| Right click | block; block at the last moment to parry |
+| Space | roll |
+| E | pick up a weapon or shield, ring the gong |
+| Q | throw your weapon |
+| N, Esc | music, pause |
 
-Kills within 4.5 seconds of each other build a combo, up to 8 times the points. Head shots, shots in mid air,
-shots from a slide, long shots and close kills all pay extra.
+## Rules
 
-## Controls
-| | |
-|---|---|
-| WASD, mouse | run, look |
-| Space | jump, again in the air to double jump |
-| E or Shift | dash (nothing can hurt you during it) |
-| C | slide while running, faster downhill |
-| Left click | fire, hold to keep firing |
-| Right click or V | aim; in mid air it slows time |
-| F | strike (much stronger with the knife) |
-| R | reload early; on the end screen, play again |
-| M, Esc | music, pause |
+- Your health bar refills slowly, faster when you have not been hit for three seconds.
+- Emptying it costs one of your three hearts and you get back up with full health. Lose all three and you retry the same fight.
+- Winning a fight gives one heart back. Beaten fighters drop their weapon.
+- The king has three health bars. He changes after each one.
+- Progress is saved in the browser after every fight.
 
-## Where things are
-`movement.js` running, dashing, sliding. `arcade.js` score, combos, pickups. `animals.js` prey and predators.
-`weapons.js` gun speeds and damage. `world.js`, `sky.js`, `crystals.js`, `terrain.js` the place itself.
+## Code
+
+- `src/main.js`: input, camera, order of the fights and scenes
+- `src/combat.js`: hits, blocks, projectiles, pickups, enemy brains
+- `src/director.js`: dialogue and cutscene camera
+- `src/roster.js`: every fighter, the king, all the dialogue and difficulty numbers
+- `src/fighter.js`, `src/looks.js`, `src/weapons.js`: the wobbly bodies, outfits and weapons
+- `src/arena.js`, `src/audio.js`: the pit and all sound (synthesised, no files)

@@ -1,215 +1,63 @@
+// Every weapon: how it looks, how it swings, and how it feels.
+// Meshes are built upright: grip at the origin, business end up +Y.
 import * as THREE from 'three';
-import { getModel } from './assets.js';
-import { rigRifle } from './rifle.js';
 
-const steel = new THREE.MeshStandardMaterial({ color: 0x45494f, metalness: 0.9, roughness: 0.3 });
-const black = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.45, roughness: 0.48 });
-function woodTex() {
-  const c = document.createElement('canvas'); c.width = c.height = 512;
-  const g = c.getContext('2d');
-  g.fillStyle = '#6b3d1c'; g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 260; i++) {
-    const y = (i * 97) % 512;
-    g.strokeStyle = i % 3 ? 'rgba(38,18,6,.35)' : 'rgba(165,104,55,.3)'; g.lineWidth = 1 + (i % 4);
-    g.beginPath(); g.moveTo(0, y);
-    for (let x = 0; x <= 512; x += 32) g.lineTo(x, y + Math.sin(x * 0.012 + i) * 9);
-    g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2.5, 6);
-  return t;
+const M = {};
+export const matte = (colour, rough = 0.9) => (M[`${colour}:${rough}`] ||= new THREE.MeshStandardMaterial({ color: colour, roughness: rough, flatShading: false }));
+const WOOD = 0x8a6242, DARK = 0x5b4230, STEEL = 0xaab0b5, GOLD = 0xc9a14a, STONE = 0x8d877c;
+
+export function add(parent, geo, colour, x = 0, y = 0, z = 0, rough) {
+  const m = new THREE.Mesh(geo, matte(colour, rough)); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m;
 }
-const wood = new THREE.MeshPhysicalMaterial({ map: woodTex(), roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 });
-
-function part(g, geo, m, x, y, z) { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; }
-const tube = (r, len) => new THREE.CylinderGeometry(r, r, len, 48).rotateX(Math.PI / 2);
-const box = (w, h, d) => {
-  const r = Math.min(w, h, d) * 0.25, sh = new THREE.Shape();
-  const x = w / 2 - r, y = h / 2 - r;
-  sh.absarc(x, y, r, 0, Math.PI / 2); sh.absarc(-x, y, r, Math.PI / 2, Math.PI); sh.absarc(-x, -y, r, Math.PI, Math.PI * 1.5); sh.absarc(x, -y, r, Math.PI * 1.5, Math.PI * 2);
-  return new THREE.ExtrudeGeometry(sh, { depth: d - r * 2, bevelThickness: r, bevelSize: 0, bevelSegments: 4, curveSegments: 6 }).translate(0, 0, -d / 2 + r);
-};
-// profile = [[radius, z], ...] turned around the barrel axis
-const lathe = (profile) => new THREE.LatheGeometry(profile.map(([r, z]) => new THREE.Vector2(r, z)), 48).rotateX(Math.PI / 2);
-// side outline [z, y] with rounded edges; positive z is toward the shooter
-function carved(width, draw) {
-  const sh = new THREE.Shape(); draw(sh);
-  const bevel = width * 0.3;
-  return new THREE.ExtrudeGeometry(sh, { depth: width - bevel * 2, bevelThickness: bevel, bevelSize: bevel * 0.45, bevelOffset: -bevel * 0.45, bevelSegments: 6, curveSegments: 24 })
-    .translate(0, 0, -(width - bevel * 2) / 2).rotateY(-Math.PI / 2);
+const rod = (r, len, r2 = r) => new THREE.CylinderGeometry(r2, r, len, 10).translate(0, len / 2, 0);
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0);
+function blade(w, len, d = 0.035) {
+  const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w * 0.42, len * 0.86); s.lineTo(0, len); s.lineTo(-w * 0.42, len * 0.86);
+  return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2);
 }
-const guard = (g, y, z) => {
-  part(g, new THREE.TorusGeometry(0.026, 0.0035, 12, 40).rotateY(Math.PI / 2), black, 0, y, z);
-  part(g, new THREE.TorusGeometry(0.014, 0.0028, 10, 20, 2).rotateY(Math.PI / 2), steel, 0, y - 0.002, z + 0.006).rotation.x = 3.6;
-};
-
-// Stand-ins point down -Z, matching the camera.
-const BUILD = {
-  remington(g) {
-    part(g, lathe([[0, -0.71], [0.012, -0.71], [0.013, -0.7], [0.012, -0.69], [0.014, -0.3], [0.019, -0.1], [0.019, -0.08]]), steel, 0, 0.03, 0);
-    part(g, lathe([[0, -0.1], [0.024, -0.095], [0.026, -0.06], [0.026, 0.1], [0.022, 0.12], [0, 0.12]]), steel, 0, 0.028, 0);
-    part(g, carved(0.052, (s) => {
-      s.moveTo(-0.38, 0.018); s.lineTo(0.09, 0.016); s.quadraticCurveTo(0.14, -0.012, 0.19, 0.002);
-      s.lineTo(0.44, -0.008); s.lineTo(0.452, -0.125); s.quadraticCurveTo(0.33, -0.1, 0.22, -0.07);
-      s.bezierCurveTo(0.17, -0.05, 0.16, -0.085, 0.12, -0.08); s.quadraticCurveTo(0.09, -0.04, 0.03, -0.036);
-      s.lineTo(-0.34, -0.026); s.quadraticCurveTo(-0.39, -0.018, -0.38, 0.018);
-    }), wood, 0, 0, 0);
-    part(g, box(0.05, 0.118, 0.022), black, 0, -0.066, 0.455);
-    guard(g, -0.052, 0.07);
-    part(g, lathe([[0, -0.2], [0.033, -0.2], [0.036, -0.19], [0.036, -0.15], [0.022, -0.11], [0.022, 0.07], [0.031, 0.11], [0.031, 0.16], [0.028, 0.165], [0, 0.165]]), black, 0, 0.095, -0.02);
-    part(g, new THREE.CylinderGeometry(0.014, 0.014, 0.022, 32), black, 0, 0.122, -0.02);
-    part(g, new THREE.CylinderGeometry(0.012, 0.012, 0.02, 32).rotateZ(Math.PI / 2), black, 0.03, 0.095, -0.02);
-    for (const z of [-0.08, 0.05]) part(g, box(0.02, 0.05, 0.022), black, 0, 0.064, z);
-    const bolt = new THREE.Group(); bolt.name = 'bolt'; g.add(bolt);
-    part(bolt, new THREE.CylinderGeometry(0.0065, 0.0065, 0.07, 24).rotateZ(Math.PI / 2 - 0.25), steel, 0.055, 0.022, 0.06);
-    part(bolt, new THREE.SphereGeometry(0.015, 32, 24), steel, 0.092, 0.012, 0.06);
-  },
-  colt(g) {
-    part(g, lathe([[0, -0.247], [0.01, -0.247], [0.012, -0.243], [0.012, -0.06], [0.015, -0.057]]), steel, 0, 0.038, 0);
-    part(g, tube(0.0065, 0.15), steel, 0.004, 0.017, -0.13);
-    const cyl = new THREE.Group(); cyl.name = 'cylinder'; cyl.position.set(0, 0.022, -0.025); g.add(cyl);
-    part(cyl, lathe([[0, -0.034], [0.024, -0.034], [0.03, -0.027], [0.03, 0.033], [0.027, 0.035], [0, 0.035]]), steel, 0, 0, 0);
-    for (let i = 0; i < 6; i++) {
-      part(cyl, tube(0.0055, 0.071), black, Math.cos(i * 1.047) * 0.018, Math.sin(i * 1.047) * 0.018, 0);
-      part(cyl, tube(0.0045, 0.036), black, Math.cos(i * 1.047 + 0.52) * 0.027, Math.sin(i * 1.047 + 0.52) * 0.027, -0.012);
-    }
-    part(g, box(0.02, 0.011, 0.1), steel, 0, 0.059, -0.02);
-    part(g, carved(0.024, (s) => {
-      s.moveTo(0.008, 0.064); s.quadraticCurveTo(0.045, 0.06, 0.056, 0.03); s.quadraticCurveTo(0.064, 0.005, 0.082, -0.012);
-      s.lineTo(0.05, -0.02); s.lineTo(-0.075, -0.008); s.lineTo(-0.075, 0.012); s.lineTo(0.008, -0.004);
-    }), steel, 0, 0, 0);
-    part(g, carved(0.034, (s) => {
-      s.moveTo(0.04, -0.006); s.quadraticCurveTo(0.075, 0.004, 0.084, -0.016); s.bezierCurveTo(0.082, -0.05, 0.1, -0.08, 0.122, -0.104);
-      s.quadraticCurveTo(0.098, -0.122, 0.066, -0.112); s.bezierCurveTo(0.062, -0.075, 0.048, -0.04, 0.04, -0.006);
-    }), wood, 0, 0, 0);
-    const hammer = new THREE.Group(); hammer.name = 'hammer'; hammer.position.set(0, 0.035, 0.045); g.add(hammer);
-    part(hammer, carved(0.01, (s) => {
-      s.moveTo(-0.006, 0); s.lineTo(-0.008, 0.03); s.quadraticCurveTo(0, 0.042, 0.022, 0.034); s.quadraticCurveTo(0.008, 0.026, 0.008, 0);
-    }), black, 0, 0, 0);
-    guard(g, -0.024, 0.014);
-    part(g, carved(0.004, (s) => { s.moveTo(-0.242, 0.048); s.lineTo(-0.232, 0.064); s.lineTo(-0.218, 0.048); }), black, 0, 0, 0);
-  },
-  shotgun(g) {
-    part(g, lathe([[0, -0.69], [0.014, -0.69], [0.018, -0.686], [0.017, -0.05]]), steel, 0, 0.032, 0);
-    part(g, lathe([[0, -0.575], [0.012, -0.573], [0.016, -0.56], [0.015, -0.05]]), steel, 0, -0.004, 0);
-    const pump = new THREE.Group(); pump.name = 'bolt'; g.add(pump);
-    const ribs = [[0, -0.42], [0.026, -0.42]];
-    for (let i = 0; i < 9; i++) { const z = -0.405 + i * 0.019; ribs.push([0.031, z], [0.031, z + 0.011], [0.027, z + 0.015]); }
-    ribs.push([0.026, -0.225], [0, -0.225]);
-    part(pump, lathe(ribs), black, 0, -0.004, 0);
-    part(g, carved(0.05, (s) => {
-      s.moveTo(-0.09, 0.052); s.lineTo(0.08, 0.052); s.quadraticCurveTo(0.13, 0.04, 0.14, 0.02); s.lineTo(0.14, -0.035); s.lineTo(-0.09, -0.028);
-    }), black, 0, 0, 0);
-    part(g, carved(0.048, (s) => {
-      s.moveTo(0.135, 0.018); s.quadraticCurveTo(0.2, -0.012, 0.25, 0); s.lineTo(0.45, -0.015); s.lineTo(0.462, -0.135);
-      s.quadraticCurveTo(0.33, -0.1, 0.23, -0.078); s.bezierCurveTo(0.18, -0.06, 0.175, -0.095, 0.135, -0.09); s.quadraticCurveTo(0.14, -0.05, 0.135, 0.018);
-    }), wood, 0, 0, 0);
-    part(g, box(0.046, 0.122, 0.022), black, 0, -0.074, 0.466);
-    guard(g, -0.05, 0.095);
-    part(g, new THREE.SphereGeometry(0.006, 24, 16), steel, 0, 0.054, -0.68);
-  },
-};
-
-// Seat the downloaded revolver where the stand-in sat, and give its cylinder and hammer
-// pivots of their own so the game can turn them.
-function rigColt(gun, model) {
-  const cyl = model.getObjectByName('cylinder'), ham = model.getObjectByName('hammer');
-  if (!cyl || !ham) return;
-  gun.updateMatrixWorld(true);
-  const axis = cyl.getWorldPosition(new THREE.Vector3());
-  model.position.add(new THREE.Vector3(-axis.x, 0.022 - axis.y, -0.247 - new THREE.Box3().setFromObject(model).min.z));
-  gun.updateMatrixWorld(true);
-  for (const part of [cyl, ham]) {
-    const pivot = new THREE.Group(), name = part.name;
-    part.getWorldPosition(pivot.position);
-    gun.add(pivot);
-    gun.updateMatrixWorld(true);
-    pivot.attach(part);
-    pivot.name = name; part.name = `${name}Mesh`;
-  }
-  gun.userData.muzzle = new THREE.Vector3(0, 0.037, -0.247);
-  // its blued steel is almost black as shipped: lift it so the shape reads in the hand
-  gun.traverse((o) => { if (o.isMesh && !o.material.userData.lifted) { o.material = o.material.clone(); o.material.color.multiplyScalar(1.9); o.material.userData.lifted = true; } });
-  const all = new THREE.Box3().setFromObject(gun);
-  gun.userData.mid = (all.min.z + all.max.z) / 2;
+function axeHead(g, y, k = 1) {
+  const s = new THREE.Shape(); s.moveTo(0, -0.07 * k); s.lineTo(0.12 * k, -0.08 * k); s.quadraticCurveTo(0.3 * k, -0.24 * k, 0.32 * k, -0.24 * k); s.quadraticCurveTo(0.4 * k, 0, 0.32 * k, 0.24 * k); s.quadraticCurveTo(0.3 * k, 0.24 * k, 0.12 * k, 0.08 * k); s.lineTo(0, 0.07 * k);
+  add(g, new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: false }).translate(0, 0, -0.025), STEEL, 0, y, 0, 0.5);
 }
 
-export function makeGun(kind, attach) {
+// wind = seconds of warning, swing = seconds it can hurt, rest = seconds to recover, arc = half angle it covers
+export const WEAPONS = {
+  fists: { name: 'Bare hands', damage: 7, len: 0.12, reach: 1.25, wind: 0.2, swing: 0.13, rest: 0.16, arc: 0.8, push: 3, styles: ['jab', 'jab', 'jab'], build() {} },
+  wooden: { name: 'Practice sword', damage: 11, len: 0.85, reach: 1.75, wind: 0.24, swing: 0.16, rest: 0.2, arc: 1.05, push: 4, styles: ['slash', 'back', 'over'],
+    build(g) { add(g, rod(0.035, 0.22), DARK, 0, -0.1); add(g, box(0.28, 0.05, 0.07), WOOD, 0, 0.11); add(g, box(0.1, 0.75, 0.05), 0xb08a5e, 0, 0.14); } },
+  pin: { name: 'Rolling pin', damage: 13, len: 0.75, reach: 1.7, wind: 0.27, swing: 0.17, rest: 0.22, arc: 1.05, push: 6, styles: ['slash', 'back', 'over'],
+    build(g) { add(g, rod(0.035, 0.9), DARK, 0, -0.1); add(g, rod(0.095, 0.56), 0xc79a66, 0, 0.12); } },
+  fork: { name: 'Pitchfork', damage: 14, len: 1.45, reach: 2.6, wind: 0.3, swing: 0.16, rest: 0.26, arc: 0.42, push: 5, two: true, styles: ['thrust', 'thrust', 'slash'],
+    build(g) { add(g, rod(0.03, 1.75), WOOD, 0, -0.6); add(g, box(0.34, 0.045, 0.045), STEEL, 0, 1.14); for (const x of [-0.15, 0, 0.15]) add(g, rod(0.018, 0.34, 0.006), STEEL, x, 1.16, 0, 0.5); } },
+  sword: { name: 'Squire’s sword', damage: 17, len: 0.95, reach: 1.9, wind: 0.24, swing: 0.16, rest: 0.19, arc: 1.05, push: 4, styles: ['slash', 'back', 'over'],
+    build(g) { add(g, rod(0.03, 0.2), DARK, 0, -0.1); add(g, new THREE.SphereGeometry(0.05, 10, 8), GOLD, 0, -0.11); add(g, box(0.32, 0.05, 0.07), GOLD, 0, 0.1); add(g, blade(0.11, 0.85), 0xc3c8cb, 0, 0.14, 0, 0.45); } },
+  ladle: { name: 'Soup ladle of doom', damage: 19, len: 0.9, reach: 1.85, wind: 0.2, swing: 0.15, rest: 0.16, arc: 1.05, push: 7, styles: ['slash', 'back', 'over'],
+    build(g) { add(g, rod(0.028, 0.85), 0x9a8f80, 0, -0.1); const b = add(g, new THREE.SphereGeometry(0.16, 16, 10, 0, 6.3, 0, 1.6), 0x9a8f80, 0, 0.85, 0.04, 0.5); b.rotation.x = Math.PI / 2; b.material = matte(0x9a8f81, 0.5); b.material.side = THREE.DoubleSide; } },
+  axe: { name: 'Bjorn’s axe', damage: 24, len: 0.95, reach: 1.9, wind: 0.29, swing: 0.17, rest: 0.22, arc: 1.15, push: 6, styles: ['slash', 'back', 'spin'],
+    build(g) { add(g, rod(0.035, 1.05), WOOD, 0, -0.15); axeHead(g, 0.72); } },
+  hammer: { name: 'Great hammer', damage: 38, len: 1.3, reach: 2.3, wind: 0.46, swing: 0.2, rest: 0.36, arc: 1.0, push: 13, two: true, styles: ['slash', 'over', 'over'], heavy: true,
+    build(g) { add(g, rod(0.045, 1.4), DARK, 0, -0.25); add(g, new THREE.BoxGeometry(0.62, 0.36, 0.36), STONE, 0, 1.15); for (const x of [-0.27, 0.27]) add(g, new THREE.BoxGeometry(0.06, 0.4, 0.4), 0x6d6a66, x, 1.15); } },
+  staff: { name: 'Mort’s staff', damage: 21, len: 1.35, reach: 1.9, wind: 0.32, swing: 0.16, rest: 0.26, arc: 0.9, push: 4, styles: ['cast', 'cast', 'cast'], casts: true,
+    build(g) { add(g, rod(0.035, 1.6), 0x4d4038, 0, -0.5); const t = add(g, new THREE.TorusGeometry(0.15, 0.03, 8, 20, 4.6), 0x4d4038, 0, 1.24); t.rotation.z = 2.4; add(g, new THREE.SphereGeometry(0.09, 14, 10), 0x8fb3a0, 0, 1.24, 0, 0.35); } },
+  katana: { name: 'Quiet blade', damage: 27, len: 1.1, reach: 2.1, wind: 0.17, swing: 0.13, rest: 0.15, arc: 1.05, push: 3, styles: ['slash', 'back', 'thrust'],
+    build(g) { add(g, rod(0.028, 0.3), 0x3a3a44, 0, -0.15); add(g, new THREE.CylinderGeometry(0.08, 0.08, 0.02, 16), GOLD, 0, 0.16); const b = add(g, blade(0.06, 0.95, 0.02), 0xccd1d4, 0, 0.17, 0, 0.4); b.rotation.x = -0.05; } },
+  trunk: { name: 'Actual tree', damage: 48, len: 1.7, reach: 2.7, wind: 0.5, swing: 0.24, rest: 0.4, arc: 1.35, push: 16, two: true, styles: ['slash', 'back', 'over'], heavy: true,
+    build(g) { add(g, rod(0.07, 1.9, 0.19), 0x7a5a40, 0, -0.25); add(g, rod(0.03, 0.3), 0x7a5a40, 0.12, 0.9).rotation.z = -0.9; for (const [x, y] of [[0.36, 1.12], [-0.05, 1.72], [0.12, 1.66]]) add(g, new THREE.SphereGeometry(0.17, 9, 7), 0x6f8455, x, y); } },
+  club: { name: 'Little club', damage: 12, len: 0.6, reach: 1.5, wind: 0.24, swing: 0.16, rest: 0.18, arc: 1, push: 5, styles: ['slash', 'back', 'over'],
+    build(g) { add(g, rod(0.035, 0.7, 0.1), WOOD, 0, -0.1); } },
+  bone: { name: 'Somebody’s leg', damage: 17, len: 0.7, reach: 1.65, wind: 0.21, swing: 0.15, rest: 0.17, arc: 1, push: 5, styles: ['slash', 'back', 'over'],
+    build(g) { add(g, rod(0.04, 0.75), 0xd9d0bb, 0, -0.1); for (const x of [-0.05, 0.05]) for (const y of [-0.1, 0.66]) add(g, new THREE.SphereGeometry(0.065, 10, 8), 0xd9d0bb, x, y); } },
+  royal: { name: 'The royal sword', damage: 34, len: 1.25, reach: 2.25, wind: 0.26, swing: 0.17, rest: 0.2, arc: 1.15, push: 7, styles: ['slash', 'back', 'over'],
+    build(g) { add(g, rod(0.035, 0.28), 0x7a3b3b, 0, -0.15); add(g, new THREE.SphereGeometry(0.065, 12, 10), 0x9c4545, 0, -0.18); add(g, box(0.42, 0.07, 0.09), GOLD, 0, 0.12); add(g, blade(0.17, 1.1, 0.045), 0xd2d0c4, 0, 0.18, 0, 0.45); } },
+  scepter: { name: 'The royal sceptre', damage: 40, len: 1.35, reach: 2.4, wind: 0.36, swing: 0.2, rest: 0.26, arc: 1.15, push: 12, two: true, styles: ['slash', 'over', 'spin'], heavy: true,
+    build(g) { add(g, rod(0.05, 1.45), GOLD, 0, -0.25, 0, 0.5); add(g, new THREE.IcosahedronGeometry(0.26), 0x9c4545, 0, 1.28, 0, 0.5); add(g, new THREE.TorusGeometry(0.27, 0.035, 8, 24).rotateX(Math.PI / 2), GOLD, 0, 1.28, 0, 0.5); } },
+};
+export function weaponMesh(kind) { const g = new THREE.Group(); WEAPONS[kind].build(g); return g; }
+
+export function shieldMesh() {
   const g = new THREE.Group();
-  const model = getModel(kind);
-  if (model) {
-    model.rotation.y = Math.PI; g.add(model);
-    if (kind === 'remington') g.userData.rifle = rigRifle(g, model);
-    if (kind === 'colt') rigColt(g, model);
-  } else BUILD[kind](g);
-  if (attach === 'bayonet') {
-    const blade = part(g, new THREE.ConeGeometry(0.018, 0.3, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd0d6dc, metalness: 1, roughness: 0.18 }), 0, -0.002, -0.72);
-    blade.scale.x = 0.35;
-  }
-  if (attach === 'flashlight') {
-    part(g, tube(0.022, 0.14), black, 0, -0.034, -0.55);
-    part(g, tube(0.028, 0.03), black, 0, -0.034, -0.63);
-    part(g, new THREE.CircleGeometry(0.022, 20), new THREE.MeshBasicMaterial({ color: 0xfff3cc }), 0, -0.034, -0.647).rotation.y = Math.PI;
-  }
-  // where the flash and the shot come out of the stand-ins
-  if (!g.userData.muzzle && kind === 'shotgun') g.userData.muzzle = new THREE.Vector3(0, 0.032, -0.7);
-  if (!g.userData.muzzle && kind === 'colt') g.userData.muzzle = new THREE.Vector3(0, 0.038, -0.25);
+  const disc = add(g, new THREE.CylinderGeometry(0.42, 0.42, 0.07, 24).rotateX(Math.PI / 2), 0x6c7f93); disc.scale.y = 1.15;
+  const rim = add(g, new THREE.TorusGeometry(0.42, 0.04, 8, 28), STEEL, 0, 0, 0.02, 0.5); rim.scale.y = 1.15;
+  add(g, new THREE.SphereGeometry(0.1, 14, 8), STEEL, 0, 0, 0.05, 0.5);
   return g;
-}
-
-// the burst of burning gas you only really see in the dark: a ragged star with a hot centre
-export function muzzleFlare() {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.translate(128, 128);
-  const glow = (r, inner, outer) => {
-    const s = g.createRadialGradient(0, 0, 0, 0, 0, r); s.addColorStop(0, inner); s.addColorStop(1, outer);
-    g.fillStyle = s; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
-  };
-  glow(120, 'rgba(255,150,50,0.55)', 'rgba(255,80,0,0)');
-  for (let i = 0; i < 11; i++) {
-    g.save(); g.rotate(i * 0.571 + (i % 3) * 0.13);
-    const len = 70 + ((i * 47) % 55), s = g.createLinearGradient(0, 0, len, 0);
-    s.addColorStop(0, 'rgba(255,240,190,1)'); s.addColorStop(1, 'rgba(255,110,10,0)');
-    g.fillStyle = s; g.beginPath(); g.moveTo(0, -13); g.lineTo(len, 0); g.lineTo(0, 13); g.fill();
-    g.restore();
-  }
-  glow(46, 'rgba(255,255,235,1)', 'rgba(255,200,90,0)');
-  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false, fog: false }));
-  sprite.visible = false; sprite.renderOrder = 5;
-  return sprite;
-}
-
-// cycle = seconds between shots, reload = seconds to refill. You never run out, you only run dry.
-export const SPECS = {
-  remington: { name: 'KAR98K', mag: 5, cycle: 0.55, reload: 1.3, damage: 100 },
-  colt: { name: 'COLT .45', mag: 6, cycle: 0.19, reload: 0.85, damage: 46 },
-  shotgun: { name: '12 GAUGE', mag: 6, cycle: 0.42, reload: 1.05, damage: 95 }, // damage of a slug
-};
-const PELLET = 11.5;
-
-export class Weapon {
-  // ready = a round is chambered / hammer cocked. shells = firing order for the shotgun.
-  constructor(kind, shells) {
-    this.kind = kind; this.spec = SPECS[kind]; this.shells = shells; this.ready = true; this.mag = this.spec.mag;
-  }
-  // free = overdrive: the shot costs nothing
-  fire(free) {
-    if (!this.mag || !this.ready) return null;
-    const shell = this.kind === 'shotgun' ? this.shells[(this.shells.length - this.mag) % this.shells.length] : 'bullet';
-    this.ready = false;
-    if (!free) this.mag--;
-    return shell;
-  }
-  fill() { this.mag = this.spec.mag; this.ready = true; }
-  // n = how many projectiles landed on it
-  damage(shell, n, dist, head) {
-    const base = shell === 'buck' ? n * PELLET * THREE.MathUtils.clamp(1.25 - dist / 45, 0.15, 1) : this.spec.damage;
-    return base * (head ? 2 : 1);
-  }
-  label() {
-    if (this.kind !== 'shotgun') return `${'▮'.repeat(this.mag)}${'▯'.repeat(this.spec.mag - this.mag)}`;
-    return this.shells.slice(this.shells.length - this.mag).map((s) => (s === 'slug' ? 'S' : 'B')).join(' ') || 'EMPTY';
-  }
 }
