@@ -1,19 +1,20 @@
-// Morning haze. It thickens in the hollows, glows toward the sun, and closes completely
-// before the edge of what has been built, so trees come out of it instead of popping in.
+// Coloured haze. It pools in the hollows, glows toward the sun, and closes completely
+// before the edge of what has been built, so crystals come out of it instead of popping in.
 import * as THREE from 'three';
 import { height } from './world.js';
 
-export const HAZE = 0xc6c7bc;
+export const HAZE = { day: 0x9a3568, night: 0x101a44 };
 const SUN = 'vec3(0.478, 0.292, -0.829)'; // same direction as the sun in world.js
-const glsl = (hex) => `vec3(${[16, 8, 0].map((s) => (((hex >> s) & 255) / 255).toFixed(3)).join(', ')})`;
-// haze lit by the sun: warm and bright looking into it, cool and grey looking away
-const TINT = `
+// haze lit by the sun: hot orange looking into it, violet looking away. Midnight haze stays as it is.
+export const TINT = `
 vec3 hazeTint(vec3 base, vec3 dir) {
-  float s = max(dot(dir, ${SUN}), 0.0);
-  return mix(base, vec3(1.0, 0.875, 0.65), pow(s, 4.0) * 0.8);
+  float day = step(0.1, base.r);
+  float s = dot(dir, ${SUN});
+  vec3 cool = mix(base, vec3(0.2, 0.035, 0.26), smoothstep(0.3, -0.8, s) * 0.8 * day);
+  return mix(cool, vec3(0.7, 0.16, 0.11), pow(max(s, 0.0), 3.0) * 0.85 * day);
 }`;
 
-// Teach every fogged material about it. Daytime fog is thin, which is how the shader tells day from night.
+// Teach every fogged material about it.
 const C = THREE.ShaderChunk;
 C.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogWorld;\n#endif';
 C.fog_vertex = '#ifdef USE_FOG\n vFogDepth = length(mvPosition.xyz); vFogWorld = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;\n#endif';
@@ -39,7 +40,7 @@ C.fog_fragment = `#ifdef USE_FOG
   #endif
   vec3 hazeColor = fogColor;
   #ifdef FOG_EXP2
-  if (fogDensity < 0.02) {
+  {
     float low = exp(-max(vFogWorld.y + 2.0, 0.0) * 0.2);
     float patchy = 0.35 + 1.3 * hazeNoise(vFogWorld.xz * 0.06);
     float mist = 1.0 - exp(-max(vFogDepth - 6.0, 0.0) * 0.014 * low * patchy);
@@ -50,18 +51,6 @@ C.fog_fragment = `#ifdef USE_FOG
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, fogFactor);
 #endif`;
-
-// the sky has to fade into the same colour at the horizon, or the hazed trees show as cut-outs
-export function hazeSky(sky) {
-  const m = sky.material;
-  m.fragmentShader = m.fragmentShader
-    .replace('void main() {', `${TINT}\nvoid main() {`)
-    .replace(/}\s*$/, `
-      vec3 ray = normalize(vWorldPosition - cameraPosition);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeTint(${glsl(HAZE)}, ray), 1.0 - smoothstep(0.03, 0.34, ray.y));
-    }`);
-  m.needsUpdate = true;
-}
 
 // soft ragged cloud for the drifting wisps
 function wisp() {
@@ -91,7 +80,7 @@ export function makeMist(scene, night) {
     scene.add(s);
     return s;
   });
-  const dim = new THREE.Color(0x39435c), lit = new THREE.Color(0xd9d2bd), warm = new THREE.Color(0xfff0d2), grey = new THREE.Color(0xd3d6cf);
+  const dim = new THREE.Color(0x2b3f8c), lit = new THREE.Color(0x9ad8ff), warm = new THREE.Color(0xff9a5c), grey = new THREE.Color(0xc05a9c);
   const to = new THREE.Vector3(), sun = new THREE.Vector3(0.478, 0, -0.829);
   return function update(dt, camera, look, beam) {
     for (const s of puffs) {

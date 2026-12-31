@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getModel } from './assets.js';
-import { height, BOUND, wrapD } from './world.js';
+import { height, wrapD } from './world.js';
 import { sfx } from './audio.js';
 
 /* ---------- smooth skin: blend rounded shapes, then wrap one surface around them ---------- */
@@ -249,51 +249,92 @@ const BUILD = {
   },
 };
 
-// hit spheres in animal space: [x, y, z, radius]
+// hit spheres in animal space: [x, y, z, radius]. The last one is the head.
 const HITS = {
   deer: [[0, 1.13, 0.4, 0.38], [0, 1.12, -0.35, 0.36], [0, 1.68, 1.0, 0.22]],
-  rabbit: [[0, 0.18, -0.02, 0.19], [0, 0.29, 0.13, 0.11]],
+  rabbit: [[0, 0.2, -0.02, 0.27], [0, 0.31, 0.13, 0.14]],
   turkey: [[0, 0.57, 0, 0.34], [0, 0.95, 0.34, 0.11]],
   bear: [[0, 1.05, 0.5, 0.65], [0, 1.0, -0.5, 0.62], [0, 1.3, 1.15, 0.34]],
   tiger: [[0, 0.8, 0.6, 0.45], [0, 0.78, -0.6, 0.45], [0, 1.05, 1.3, 0.3]],
 };
 const TIGER_MODEL = [[0, 0.85, 0.35, 0.44], [0, 0.88, -0.45, 0.42], [0, 1.12, 0.95, 0.3]];
 const STATS = {
-  deer: { walk: 1.0, run: 7, hp: 2, spook: 22, turn: 3 },
-  rabbit: { walk: 0.8, run: 4.5, hp: 1, spook: 11, turn: 6 },
-  turkey: { walk: 0.7, run: 3.2, hp: 1, spook: 16, turn: 4 },
-  bear: { walk: 1.2, run: 5.5, hp: 2, turn: 3 },
-  tiger: { walk: 1.1, run: 6, hp: 1, turn: 5 },
+  deer: { walk: 1.6, run: 9.5, hp: 90, spook: 26, turn: 5 },
+  rabbit: { walk: 1.4, run: 8, hp: 20, spook: 17, turn: 10 },
+  turkey: { walk: 1.1, run: 6.5, hp: 40, spook: 20, turn: 7 },
+  bear: { walk: 1.6, run: 9, hp: 185, turn: 3.5 },
+  tiger: { walk: 2.2, run: 10.2, hp: 75, turn: 6 },
 };
 
+// Everything alive here has an outline of light, so you can pick it out at a glance and at speed.
+const rims = new Map();
+function rimmed(material, colour) {
+  const key = `${material.uuid}:${colour}`;
+  if (rims.has(key)) return rims.get(key);
+  const m = material.clone();
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uRim = { value: new THREE.Color(colour) };
+    s.fragmentShader = 'uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float rim = 1.0 - abs(dot(normalize(vViewPosition), normal));
+      totalEmissiveRadiance += uRim * (pow(rim, 2.4) * 1.7 + 0.06);`);
+  };
+  rims.set(key, m);
+  return m;
+}
+
 export class Animal {
-  constructor(kind, scene, x, z) {
-    this.kind = kind; this.s = STATS[kind]; this.hp = this.s.hp;
+  constructor(kind, scene, x, z, { colour = 0xffffff, gold = false } = {}) {
+    this.kind = kind; this.s = { ...STATS[kind] }; this.gold = gold; this.colour = colour;
+    if (gold) { this.s.run *= 1.35; this.s.walk = 6; }
+    this.hp = this.s.hp;
     this.obj = getModel(kind);
     if (!this.obj) { this.obj = new THREE.Group(); this.legs = BUILD[kind](this.obj); }
+    this.obj.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) o.material = rimmed(o.material, colour); });
     this.obj.position.set(x, height(x, z), z);
     this.obj.rotation.y = Math.random() * 6.28;
     this.obj.userData.animal = this;
+    this.obj.scale.setScalar(0.01);
     scene.add(this.obj);
     this.pos = this.obj.position;
+    this.size = gold ? 1.7 : kind === 'rabbit' ? 1.35 : 1;
+    this.born = 0;
     this.target = new THREE.Vector2(x, z);
-    this.timer = Math.random() * 4; this.phase = 0; this.soundT = 2 + Math.random() * 2;
-    this.dead = false; this.fall = 0; this.scared = 0; this.shotOnce = false;
+    this.timer = Math.random() * 4; this.phase = 0; this.soundT = 1 + Math.random() * 2;
+    this.dead = false; this.gone = false; this.fall = 0; this.scared = 0; this.stagger = 0;
     this.side = Math.random() < 0.5 ? -1 : 1;
+    this.mode = 'chase'; this.modeT = 0; this.rest = 1 + Math.random() * 1.5; // time until its next attack
+    this.push = new THREE.Vector2();
+  }
+
+  // pops into the world at full size in a third of a second
+  grow(dt) {
+    if (this.born >= 1) return;
+    this.born = Math.min(1, this.born + dt * 3);
+    const k = this.born - 1;
+    this.obj.scale.setScalar(Math.max(0.01, this.size * (1 + 2.7 * k * k * k + 1.7 * k * k)));
   }
 
   spheres() {
     this.obj.updateMatrixWorld();
     // the downloaded tiger is shaped a little differently from the stand-in
-    const shape = this.kind === 'tiger' && this.obj.userData.mixer ? TIGER_MODEL : HITS[this.kind];
-    return shape.map(([x, y, z, r]) => new THREE.Sphere(this.obj.localToWorld(new THREE.Vector3(x, y, z)), r));
+    const shape = this.kind === 'tiger' && this.obj.userData.mixer ? TIGER_MODEL : HITS[this.kind], k = this.obj.scale.x;
+    return shape.map(([x, y, z, r]) => new THREE.Sphere(this.obj.localToWorld(new THREE.Vector3(x, y, z)), r * k));
   }
 
   play(name) {
     const a = this.obj.userData.actions;
     if (!a) return;
     const next = a[name] || a.walk || a.idle;
-    if (next && next !== this.current) { this.current?.fadeOut(0.25); next.reset().fadeIn(0.25).play(); this.current = next; }
+    if (next && next !== this.current) { this.current?.fadeOut(0.18); next.reset().fadeIn(0.18).play(); this.current = next; }
+  }
+
+  // walk to a new spot, sliding round anything solid
+  step(nx, nz, trunks) {
+    for (const t of trunks) {
+      const ex = wrapD(nx - t.x), ez = wrapD(nz - t.z), e = Math.hypot(ex, ez), min = t.r + 0.35;
+      if (e < min && e > 0) { nx += ex / e * (min - e); nz += ez / e * (min - e); }
+    }
+    this.pos.set(nx, height(nx, nz), nz);
   }
 
   move(dt, speed, tx, tz, trunks) {
@@ -303,48 +344,40 @@ export class Animal {
     this.obj.rotation.y += THREE.MathUtils.clamp(diff, -this.s.turn * dt, this.s.turn * dt);
     if (speed <= 0 || d < 0.2) return this.animate(dt, 0);
     const a = this.obj.rotation.y;
-    let nx = this.pos.x + Math.sin(a) * speed * dt, nz = this.pos.z + Math.cos(a) * speed * dt;
-    for (const t of trunks) {
-      const ex = wrapD(nx - t.x), ez = wrapD(nz - t.z), e = Math.hypot(ex, ez), min = t.r + 0.35;
-      if (e < min && e > 0) { nx += ex / e * (min - e); nz += ez / e * (min - e); }
-    }
-    if (!this.endless) { nx = THREE.MathUtils.clamp(nx, -BOUND, BOUND); nz = THREE.MathUtils.clamp(nz, -BOUND, BOUND); }
-    this.pos.set(nx, height(nx, nz), nz);
+    this.step(this.pos.x + Math.sin(a) * speed * dt, this.pos.z + Math.cos(a) * speed * dt, trunks);
     this.animate(dt, speed);
   }
 
   animate(dt, speed) {
+    this.grow(dt);
     const brisk = speed > this.s.walk * 1.5;
     this.play(speed === 0 ? 'idle' : brisk && speed < this.s.run * 0.6 && this.obj.userData.actions?.trot ? 'trot' : brisk ? 'run' : 'walk');
-    this.obj.userData.mixer?.update(dt);
-    this.phase += dt * speed * (this.kind === 'rabbit' ? 5 : 3);
-    this.legs?.forEach((l, i) => { l.rotation.x = speed ? Math.sin(this.phase + (i % 2) * Math.PI) * 0.55 : 0; });
-    if (this.kind === 'rabbit' && speed) this.pos.y += Math.abs(Math.sin(this.phase)) * 0.18;
+    this.obj.userData.mixer?.update(dt * (brisk ? 1.35 : 1));
+    this.phase += dt * speed * (this.kind === 'rabbit' ? 3 : 2);
+    this.legs?.forEach((l, i) => { l.rotation.x = speed ? Math.sin(this.phase + (i % 2) * Math.PI) * 0.75 : 0; });
+    if (speed && this.kind !== 'turkey' && this.legs) this.pos.y += Math.abs(Math.sin(this.phase * 0.5)) * (this.kind === 'rabbit' ? 0.4 : brisk ? 0.35 : 0);
   }
 
-  kill() {
-    this.dead = true;
-    const death = this.obj.userData.actions?.death;
-    if (!death) { this.obj.userData.mixer?.stopAllAction(); return; }
-    this.current?.fadeOut(0.2);
-    death.reset().setLoop(THREE.LoopOnce, 1).fadeIn(0.2).play();
-    death.clampWhenFinished = true;
-    this.current = death;
-  }
+  kill() { this.dead = true; }
 
-  // No blood: the animal simply tips over and lies still.
+  // No blood: it collapses into light.
   updateDead(dt) {
-    // downloaded models with a death animation play it instead
-    if (this.obj.userData.actions?.death) { this.obj.userData.mixer.update(dt); return; }
-    this.fall = Math.min(1, this.fall + dt * 2);
-    this.obj.rotation.z = this.fall * this.fall * Math.PI / 2;
-    const lift = { bear: 0.55, tiger: 0.35, deer: 0.27, turkey: 0.23, rabbit: 0.1 }[this.kind];
-    this.pos.y = height(this.pos.x, this.pos.z) + this.fall * lift;
+    this.fall = Math.min(1, this.fall + dt * 5);
+    this.obj.scale.setScalar(Math.max(0.001, this.size * (1 + this.fall * 0.5) * (1 - this.fall ** 2)));
+    this.pos.y += dt * 2.5;
+    if (this.fall === 1) { this.gone = true; this.obj.visible = false; }
+  }
+
+  // the land repeats, so an animal left far behind turns up again ahead of you
+  wrap(player) {
+    const sx = wrapD(this.pos.x - player.pos.x) + player.pos.x - this.pos.x, sz = wrapD(this.pos.z - player.pos.z) + player.pos.z - this.pos.z;
+    if (Math.abs(sx) < 1 && Math.abs(sz) < 1) return;
+    this.pos.x += sx; this.pos.z += sz; this.target.x += sx; this.target.y += sz;
   }
 
   spook(flock) {
     if (this.scared <= 0 && !(this.freeze > 0)) {
-      if (this.kind === 'deer') this.freeze = 0.7 + Math.random() * 0.6;
+      if (this.kind === 'deer') this.freeze = 0.25 + Math.random() * 0.25;
       if (this.kind === 'turkey') {
         this.veer = (Math.random() - 0.5) * 2.6;
         this.scared = 3;
@@ -355,127 +388,96 @@ export class Animal {
   }
 
   updatePrey(dt, player, trunks, flock) {
-    // the woods repeat, so an animal left far behind turns up again ahead of you
-    const sx = wrapD(this.pos.x - player.pos.x) + player.pos.x - this.pos.x, sz = wrapD(this.pos.z - player.pos.z) + player.pos.z - this.pos.z;
-    if (sx || sz) {
-      this.pos.x += sx; this.pos.z += sz; this.target.x += sx; this.target.y += sz;
-      this.pos.y = height(this.pos.x, this.pos.z) + (this.dead ? this.pos.y - height(this.pos.x - sx, this.pos.z - sz) : 0);
-    }
     if (this.dead) return this.updateDead(dt);
+    this.wrap(player);
     const dx = this.pos.x - player.pos.x, dz = this.pos.z - player.pos.z, d = Math.hypot(dx, dz);
-    if (d < this.s.spook * (player.moving ? (player.sprint ? 1.5 : 1) : 0.45) * (player.crawl ? 0.35 : 1)) this.spook(flock);
+    if (d < this.s.spook * (player.moving ? 1 : 0.6)) this.spook(flock);
     this.timer -= dt;
     if (this.freeze > 0) { // a deer stops dead and stares before it bolts
       this.freeze -= dt;
-      const face = Math.atan2(-dx, -dz), diff = Math.atan2(Math.sin(face - this.obj.rotation.y), Math.cos(face - this.obj.rotation.y));
-      this.obj.rotation.y += diff * Math.min(1, dt * 2);
-      return this.move(dt, 0, this.pos.x, this.pos.z, trunks);
+      return this.move(dt, 0, player.pos.x, player.pos.z, trunks);
     }
     if (this.scared > 0) {
       this.scared -= dt;
       let veer = 0;
       if (this.kind === 'rabbit') { // zigzag
-        if ((this.zagT = (this.zagT || 0) - dt) < 0) { this.zagT = 0.3 + Math.random() * 0.25; this.side = -this.side; }
+        if ((this.zagT = (this.zagT || 0) - dt) < 0) { this.zagT = 0.35 + Math.random() * 0.35; this.side = -this.side; }
         veer = this.side * 0.95;
       } else if (this.kind === 'turkey') veer = this.veer || 0; // the flock bursts apart
+      else veer = Math.sin(this.phase * 0.12) * 0.7; // deer weave
       const away = Math.atan2(dx, dz) + veer;
       return this.move(dt, this.s.run, this.pos.x + Math.sin(away) * 10, this.pos.z + Math.cos(away) * 10, trunks);
     }
     if (this.timer < 0) {
-      this.timer = 3 + Math.random() * 6;
-      this.target.set(this.pos.x + (Math.random() - 0.5) * 18, this.pos.z + (Math.random() - 0.5) * 18);
-      this.graze = Math.random() < 0.45;
+      this.timer = 2 + Math.random() * 4;
+      this.target.set(this.pos.x + (Math.random() - 0.5) * 24, this.pos.z + (Math.random() - 0.5) * 24);
+      this.graze = !this.gold && Math.random() < 0.3;
     }
     this.move(dt, this.graze ? 0 : this.s.walk, this.target.x, this.target.y, trunks);
   }
 
-  // is there a trunk between here and the player?
-  sees(player, trunks) {
-    const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, len = Math.hypot(dx, dz);
-    for (const t of trunks) {
-      const ox = t.x - this.pos.x, oz = t.z - this.pos.z, along = (ox * dx + oz * dz) / len;
-      if (along > 0.5 && along < len - 0.5 && Math.abs(ox * dz - oz * dx) / len < t.r) return false;
-    }
-    return true;
+  // hit hard enough to break its stride
+  flinch(x, z, power) {
+    this.push.set(x * power, z * power);
+    this.stagger = this.kind === 'bear' ? 0.18 : 0.35;
+    if (this.mode === 'windup') this.setMode('chase', 0);
   }
-
-  // The bear walks up on you. Catch it in the beam (or bring only a knife) and it charges, for good.
-  bear(dt, player, d, trunks) {
-    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-    const inFront = ((this.pos.x - player.pos.x) * fx + (this.pos.z - player.pos.z) * fz) / d; // 1 = dead ahead of you
-    const lit = player.beam && d < 34 && inFront > 0.88 && this.sees(player, trunks);
-    this.litT = lit ? (this.litT || 0) + dt : Math.max(0, (this.litT || 0) - dt * 2);
-    if (!this.charging && (player.knife || this.litT > 0.25 || d < 9)) this.enrage();
-    if (this.stagger > 0) { this.stagger -= dt; return [0, player.pos.x, player.pos.z]; }
-    return [this.charging ? this.s.run : this.s.walk, player.pos.x, player.pos.z];
-  }
-
-  enrage() {
-    if (this.charging) return;
-    this.charging = true; this.soundT = 0.2;
-    if (!this.seen) { this.seen = true; sfx.growl(this.pos); } // only the first time it finds you
-  }
-
-  // The tiger stalks in from your flank. The first time the light finds it, it melts back into
-  // the forest; when it comes back the light no longer bothers it.
-  tiger(dt, player, d, trunks) {
-    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-    const rx = this.pos.x - player.pos.x, rz = this.pos.z - player.pos.z;
-    const inFront = (rx * fx + rz * fz) / d;
-    if (!this.spooked) {
-      const lit = player.beam && d < 34 && inFront > 0.88 && this.sees(player, trunks);
-      this.litT = lit ? (this.litT || 0) + dt : Math.max(0, (this.litT || 0) - dt * 2);
-      if (this.litT > 0.35) { this.spooked = true; this.still = 0.5; this.fleeing = true; this.fleeT = 0; this.committed = false; }
-    }
-    if (this.still > 0) { this.still -= dt; return [0, player.pos.x, player.pos.z]; } // eyes on you
-    if (this.fleeing) {
-      this.fleeT += dt;
-      if (d > 32 || this.fleeT > 6) this.fleeing = false;
-      else return [this.s.run, this.pos.x + rx / d * 10, this.pos.z + rz / d * 10];
-    }
-    if (d < 7) {
-      return [this.s.run, player.pos.x, player.pos.z];
-    }
-    // walk off and it keeps pace behind you; stop and it goes back to stalking.
-    // Faster than your walk (4.6), slower than your sprint (7.2).
-    if (player.moving && d > 14) return [5.6, player.pos.x, player.pos.z];
-    if (d < 11) this.committed = true;
-    const toward = Math.atan2(-rx, -rz);
-    if (!this.spooked && !this.committed && inFront > -0.2) {
-      // circle one way round to get behind you; it never changes its mind half way
-      const next = Math.atan2(rx, rz) + this.side * 0.6, r = Math.max(13, Math.min(d, 24));
-      return [this.s.walk * 2.2, player.pos.x + Math.sin(next) * r, player.pos.z + Math.cos(next) * r];
-    }
-    // creep in on a curve
-    const curve = toward + (d > 11 ? this.side * 0.55 : 0);
-    return [this.s.walk * (this.spooked ? 1.6 : 1), this.pos.x + Math.sin(curve) * 8, this.pos.z + Math.cos(curve) * 8];
-  }
+  setMode(mode, seconds) { this.mode = mode; this.modeT = seconds; }
 
   // knockdown: models with an attack clip play it
   openMouth() { this.play('attack'); }
 
-  // Night predators. Returns true when this animal reaches the player.
-  updateHunter(dt, player, night, trunks) {
+  // Predators run you down, then commit to an attack you can see coming: the tiger crouches and
+  // leaps, the bear rears and charges in a straight line. Jump it, dash it, or shoot it first.
+  // Returns true when this animal gets you.
+  updateHunter(dt, player, trunks) {
     if (this.dead) { this.updateDead(dt); return false; }
-    const d = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
-    this.soundT -= dt;
-    let speed = 0, tx = player.pos.x, tz = player.pos.z;
-    if (night.time < 8) { /* a few quiet seconds to start */ }
-    else if (this.scared > 0) { // driven back by the knife
-      this.scared -= dt; this.charging = false;
-      speed = this.s.run; tx = this.pos.x * 2 - player.pos.x; tz = this.pos.z * 2 - player.pos.z;
-    } else if (this.kind === 'bear') [speed, tx, tz] = this.bear(dt, player, d, trunks);
-    else [speed, tx, tz] = this.tiger(dt, player, d, trunks);
-    this.move(dt, speed, tx, tz, trunks);
-    if (this.soundT < 0 && speed > 0) {
-      if (this.kind === 'bear') {
-        sfx.stomp(this.pos);
-        this.soundT = this.charging ? 0.3 : 0.75;
-      } else {
-        sfx.rustle(this.pos); // grass is all you get
-        this.soundT = d < 12 ? 1.4 : 2.8;
-      }
+    this.wrap(player);
+    const bear = this.kind === 'bear';
+    const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 0.01;
+    if (this.push.lengthSq() > 0.01) {
+      this.step(this.pos.x + this.push.x * dt, this.pos.z + this.push.y * dt, trunks);
+      this.push.multiplyScalar(Math.exp(-7 * dt));
     }
-    return d < (this.kind === 'bear' ? 1.9 : 1.7) && night.time > 8 && this.scared <= 0;
+    this.rest -= dt; this.modeT -= dt; this.soundT -= dt;
+    if (this.stagger > 0 && this.mode !== 'attack') { this.stagger -= dt; this.move(dt, 0, player.pos.x, player.pos.z, trunks); return false; }
+
+    if (this.mode === 'chase') {
+      // spread out while far away, so a pack arrives from more than one side
+      const bend = d > 9 ? this.side * Math.min(0.4, d / 50) : 0, toward = Math.atan2(dx, dz) + bend;
+      const hurry = 1 + THREE.MathUtils.clamp((d - 12) / 25, 0, 0.7); // you can't simply outrun it
+      this.move(dt, this.s.run * hurry, this.pos.x + Math.sin(toward) * 8, this.pos.z + Math.cos(toward) * 8, trunks);
+      if (d < (bear ? 15 : 10) && this.rest < 0 && this.born >= 1) {
+        this.setMode('windup', bear ? 0.6 : 0.42);
+        if (bear) sfx.roar(this.pos); else sfx.snarl(this.pos);
+      }
+    } else if (this.mode === 'windup') {
+      this.move(dt, 0, player.pos.x, player.pos.z, trunks);
+      const squash = Math.min(1, this.modeT * 8);
+      this.obj.scale.set(this.size, this.size * (bear ? 1 + 0.12 * squash : 1 - 0.2 * squash), this.size);
+      if (this.modeT < 0) {
+        this.obj.scale.setScalar(this.size);
+        this.aim = Math.atan2(dx, dz); this.obj.rotation.y = this.aim;
+        this.reach = bear ? 1.15 : 0.62;
+        this.setMode('attack', this.reach);
+      }
+    } else if (this.mode === 'attack') {
+      const speed = (bear ? 15 : 19) * dt, k = 1 - Math.max(0, this.modeT) / this.reach;
+      this.step(this.pos.x + Math.sin(this.aim) * speed, this.pos.z + Math.cos(this.aim) * speed, trunks);
+      this.play('run'); this.obj.userData.mixer?.update(dt * 1.6);
+      if (!bear) this.pos.y += Math.sin(k * Math.PI) * 1.7;
+      if (this.modeT < 0) this.back(bear ? 0.9 : 0.7);
+    } else { // getting its feet back under it: your opening
+      const out = Math.atan2(-dx, -dz) + this.side * 1.1;
+      this.move(dt, bear ? 0 : this.s.run * 0.55, this.pos.x + Math.sin(out) * 8, this.pos.z + Math.cos(out) * 8, trunks);
+      if (this.modeT < 0) this.setMode('chase', 0);
+    }
+
+    if (this.soundT < 0) {
+      if (bear) { sfx.stomp(this.pos); this.soundT = 0.34; } else { sfx.rustle(this.pos); this.soundT = d < 12 ? 0.9 : 1.8; }
+    }
+    // clear over the top of it and it misses
+    return this.mode !== 'recover' && this.born >= 1 && d < (bear ? 1.9 : 1.6) && Math.abs(player.pos.y - this.pos.y) < (bear ? 1.7 : 1.4);
   }
+  back(seconds) { this.obj.scale.setScalar(this.size); this.setMode('recover', seconds); this.rest = 1.2 + Math.random() * 1.6; }
 }

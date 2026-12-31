@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { height } from './world.js';
 
-const SPEED = 130; // metres a second: far slower than life, so you can see them
+const SPEED = 340; // metres a second: slower than life, so you can still see them
 let glowTex;
-function glow() {
+export function glow() {
   if (glowTex) return glowTex;
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -62,13 +62,15 @@ export class Bullets {
     const head = new THREE.Mesh(shape(kind), new THREE.MeshStandardMaterial({ color: colour, metalness: 0.75, roughness: 0.32,
       emissive: colour, emissiveIntensity: 0.22 })); // a touch of its own light so it still reads at night
     const tail = new THREE.Mesh((tailGeo ||= streak()),
-      new THREE.MeshBasicMaterial({ color: 0xe9e2d4, vertexColors: true, transparent: true, opacity: 0.4, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0x6ff0ff).multiplyScalar(2.2), vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
     head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
     tail.quaternion.copy(head.quaternion);
     head.position.copy(from); tail.position.copy(from); tail.scale.set(radius, radius, 0.01);
     scene.add(head, tail);
     this.flying.push({ scene, from, dir, length, radius, d: 0, head, tail, onArrive });
   }
+
+  clear() { for (const b of this.flying) b.scene.remove(b.head, b.tail); for (const p of this.fading) p.s.removeFromParent(); this.flying = []; this.fading = []; }
 
   // one flash and a drift of smoke at the muzzle (once per shot, however many pellets)
   muzzle(scene, at, dir) {
@@ -107,7 +109,7 @@ export class Bullets {
       // just out of the barrel it draws over the gun, which would otherwise hide it
       for (const o of [b.head, b.tail]) { o.material.depthTest = b.d > 4; o.renderOrder = 2; }
       b.tail.position.copy(b.head.position);
-      b.tail.scale.set(b.radius * far * 0.8, b.radius * far * 0.8, Math.max(0.01, Math.min(3.5, b.d)));
+      b.tail.scale.set(b.radius * far * 1.5, b.radius * far * 1.5, Math.max(0.01, Math.min(11, b.d)));
       if (b.d < b.length) return true;
       b.scene.remove(b.head, b.tail);
       b.head.material.dispose(); b.tail.material.dispose(); // shapes are shared

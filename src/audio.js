@@ -37,6 +37,8 @@ export function initAudio() {
   }
   ctx.resume();
 }
+// for the music
+export const audioOut = () => ctx && { ctx, master, noiseBuf };
 export const pauseAudio = () => ctx?.suspend();
 export const resumeAudio = () => ctx?.resume();
 export function setListener(pos, fwd) {
@@ -271,11 +273,9 @@ export const sfx = {
     noise({ freq: soft ? 500 : 1700, to: 200, dur: soft ? 0.16 : 0.25, gain: 1.4, pos });
     tone({ freq: soft ? 140 : 110, to: 50, dur: 0.12, gain: 0.9, pos });
   },
-  step: (crawl) => noise(crawl
-    ? { freq: 900, type: 'bandpass', dur: 0.3, gain: 0.12, attack: 0.08 }
-    : { freq: 420, dur: 0.14, gain: 0.35, brown: true, attack: 0.01 }),
-  // something walking through long grass: two footfalls, each a swish of blades
-  // dragging past with dry stalks snapping inside it and a soft paw landing under it
+  step: () => noise({ freq: 420, dur: 0.12, gain: 0.32, brown: true, attack: 0.01 }),
+  // something running over sand: two footfalls, each a swish of grit
+  // dragging past with splinters snapping inside it and a soft paw landing under it
   rustle: (pos) => {
     // far off it is faint and dull; it only gets loud and crisp once the thing is close
     const l = ctx?.listener, d = l ? Math.hypot(pos.x - (l.positionX?.value ?? 0), pos.z - (l.positionZ?.value ?? 0)) : 0;
@@ -300,6 +300,23 @@ export const sfx = {
     play(knock(), { gain: 0.6, delay: 0.22 }); play(latch(), { gain: 0.25, delay: 0.4 }); // the gun hits the dirt
     noise({ freq: 700, type: 'bandpass', q: 1.5, dur: 0.7, gain: 0.35, delay: 0.55, attack: 0.25 }); // winded breath
   },
+  jump: (second) => { tone({ freq: second ? 420 : 260, to: second ? 900 : 520, dur: 0.14, gain: 0.16, type: 'triangle' }); noise({ freq: 900, to: 2400, type: 'bandpass', dur: 0.14, gain: 0.14 }); },
+  land: (hard) => { tone({ freq: 95, to: 40, dur: 0.14, gain: 0.35 + hard * 0.5 }); noise({ freq: 500, dur: 0.16, gain: 0.3 + hard * 0.4, brown: true }); },
+  dash: () => { noise({ freq: 700, to: 4200, type: 'bandpass', q: 1.2, dur: 0.26, attack: 0.02, gain: 0.6 }); tone({ freq: 180, to: 620, dur: 0.18, gain: 0.14, type: 'sawtooth' }); },
+  slide: () => noise({ freq: 2600, to: 500, type: 'bandpass', q: 0.7, dur: 0.75, attack: 0.04, gain: 0.38 }),
+  pad: () => { tone({ freq: 140, to: 1100, dur: 0.4, gain: 0.32, type: 'triangle' }); tone({ freq: 60, to: 180, dur: 0.3, gain: 0.7 }); },
+  tag: (head) => tone({ freq: head ? 2100 : 1400, dur: 0.05, gain: 0.2, type: 'square', wet: 0 }),
+  // each kill in a combo rings one note higher
+  kill(combo) {
+    const f = 440 * 2 ** ([0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24][Math.min(10, combo - 1)] / 12);
+    tone({ freq: f, dur: 0.35, gain: 0.24, type: 'triangle', wet: 0.4 }); tone({ freq: f * 1.5, dur: 0.4, gain: 0.14, type: 'triangle', delay: 0.06, wet: 0.4 });
+    noise({ freq: 5200, to: 1400, type: 'bandpass', q: 2, dur: 0.3, gain: 0.35 });
+  },
+  pickup: () => [0, 4, 7, 12].forEach((n, i) => tone({ freq: 660 * 2 ** (n / 12), dur: 0.14, gain: 0.15, type: 'square', delay: i * 0.05, wet: 0.3 })),
+  lost: () => tone({ freq: 330, to: 150, dur: 0.3, gain: 0.12, type: 'triangle' }),
+  wave: () => [0, 0.16, 0.32].forEach((d, i) => tone({ freq: [110, 110, 165][i], dur: i === 2 ? 0.9 : 0.14, gain: 0.35, type: 'sawtooth', delay: d, wet: 0.5 })),
+  hurt: () => { tone({ freq: 130, to: 35, dur: 0.4, gain: 1.3 }); noise({ freq: 900, to: 200, dur: 0.3, gain: 0.9 }); },
+  countdown: () => tone({ freq: 880, dur: 0.08, gain: 0.16, type: 'square' }),
   // two soft thumps
   heartbeat(level) {
     for (const [d, g] of [[0, 1], [0.17, 0.7]]) {
@@ -344,14 +361,6 @@ export const sfx = {
 };
 
 /* ---------- ambience ---------- */
-function bird() {
-  const a = Math.random() * 6.28, r = 8 + Math.random() * 25, l = ctx.listener;
-  const pos = { x: (l.positionX?.value || 0) + Math.cos(a) * r, y: 6, z: (l.positionZ?.value || 0) + Math.sin(a) * r };
-  const song = (Math.random() * 3) | 0, base = 1900 + Math.random() * 1400, g = 0.16;
-  if (song === 0) for (let i = 0; i < 3 + Math.random() * 4; i++) tone({ freq: base, to: base * 1.5, dur: 0.08, attack: 0.015, gain: g, delay: i * 0.13, pos, wet: 0.5 });
-  else if (song === 1) for (const [d, f] of [[0, 1.3], [0.3, 1]]) tone({ freq: base * f, to: base * f * 0.93, dur: 0.26, attack: 0.04, gain: g, delay: d, pos, wet: 0.5 });
-  else for (let i = 0; i < 9; i++) tone({ freq: base * (i % 2 ? 1.25 : 1), to: base * 1.1, dur: 0.05, attack: 0.01, gain: g * 0.7, delay: i * 0.055, pos, wet: 0.5 });
-}
 export function startAmbient(night) {
   stopAmbient();
   if (!ctx) return;
@@ -375,8 +384,6 @@ export function startAmbient(night) {
     }
     // the odd owl
     timers.push(setInterval(() => { if (ctx.state === 'running' && Math.random() < 0.3) for (const d of [0, 0.55, 0.85]) tone({ freq: 390, to: 340, dur: 0.35, attack: 0.08, gain: 0.07, delay: d, wet: 0.9 }); }, 5000));
-  } else {
-    timers.push(setInterval(() => { if (ctx.state === 'running' && Math.random() < 0.65) bird(); }, 900));
   }
   ambient = () => { nodes.forEach((n) => n.stop()); timers.forEach(clearInterval); wg.disconnect(); };
 }

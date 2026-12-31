@@ -1,4 +1,4 @@
-// The two places you gear up: a ranger's desk and gun rack by day, a bare bulb and a table by night.
+// The two places you gear up: a ranger's desk and gun rack at sunset, a bare bulb and a table by night.
 import * as THREE from 'three';
 import { makeGun } from './weapons.js';
 import { startRifle, playRifle } from './rifle.js';
@@ -58,11 +58,11 @@ function tag(title, count, art) {
     for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(90,60,20,${Math.random() * 0.12})`; g.fillRect(Math.random() * 512, Math.random() * 800, 1 + Math.random() * 3, 1 + Math.random() * 3); }
     g.strokeStyle = '#4a2f14'; g.lineWidth = 6; g.strokeRect(26, 26, 460, 748); g.lineWidth = 2; g.strokeRect(40, 40, 432, 720);
     g.fillStyle = '#4a2f14'; g.textAlign = 'center';
-    g.font = 'bold 34px Georgia'; g.fillText('TIMBERLINE COUNTY', 256, 180); g.fillText('HUNTING TAG', 256, 224);
+    g.font = 'bold 34px Georgia'; g.fillText('NEON WILDS', 256, 180); g.fillText('BOUNTY NOTICE', 256, 224);
     g.fillRect(90, 245, 332, 4);
     g.save(); g.translate(256, 410); g.fillStyle = '#2b1a0a'; g.strokeStyle = '#2b1a0a'; art(g); g.restore();
     g.font = 'bold 76px Georgia'; g.fillText(title, 256, 620);
-    g.font = '40px Georgia'; g.fillText(`BAG LIMIT ${count}`, 256, 690);
+    g.font = '40px Georgia'; g.fillText(`PAYS ×${count}`, 256, 690);
     g.strokeStyle = '#8c2a1c'; g.fillStyle = '#8c2a1c'; g.lineWidth = 4; g.save(); g.translate(385, 735); g.rotate(-0.18); g.strokeRect(-80, -24, 160, 44); g.font = 'bold 28px Georgia'; g.fillText('VALID', 0, 9); g.restore();
   });
   const g = new THREE.Group();
@@ -175,11 +175,11 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
   let bulb, bulbLight, halo, pouch;
 
   if (!night) {
-    scene.add(new THREE.HemisphereLight(0xffe8c8, 0x2a1a0c, 0.9));
+    scene.add(new THREE.HemisphereLight(0xff9ad8, 0x2a1440, 0.9));
     const wall = wooden('#7a5230', 3, 1, 0.85);
     for (const [x, z, ry] of [[0, -2.4, 0], [0, 2.4, Math.PI], [-3, 0, Math.PI / 2], [3, 0, -Math.PI / 2]]) mesh(scene, new THREE.PlaneGeometry(7, 3.6), wall, x, 1.75, z).rotation.y = ry;
-    for (const [z, strength] of [[-0.6, 6], [1.2, 6]]) {
-      const l = new THREE.PointLight(0xffc27a, strength, 9); l.position.set(0.5, 2.4, z); l.castShadow = true; l.shadow.bias = -0.002; scene.add(l);
+    for (const [z, strength, tint] of [[-0.6, 6, 0xffb08a], [1.2, 7, 0xff5ac0]]) {
+      const l = new THREE.PointLight(tint, strength, 9); l.position.set(0.5, 2.4, z); l.castShadow = true; l.shadow.bias = -0.002; scene.add(l);
     }
     // the desk
     const top = wooden('#6a3f1e', 1, 1, 0.45);
@@ -214,7 +214,7 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
     halo.scale.set(0.55, 0.55, 1); halo.position.copy(bulb.position); scene.add(halo);
     camera.position.set(0, 1.55, 0.72); camera.rotation.set(-0.56, 0, 0);
     // the bulb stutters on; the sound follows the same timings
-    const flashes = [[0.45, 0.06], [0.68, 0.1], [1.15, 0.05], [1.32, 3]];
+    const flashes = [[0.15, 0.06], [0.3, 0.1], [0.5, 3]];
     sfx.bulb(flashes.map(([a, l]) => [a, Math.min(l, 0.5)]));
     bulb.userData = { flashes, next: 5 };
     gearStage();
@@ -223,8 +223,8 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
 
   /* ----- stages ----- */
   function tagStage() {
-    hint(`${name}, take a tag for the animal you want to hunt`);
-    [['deer', 'DEER', 3, 'Deer: 3'], ['rabbit', 'RABBIT', 5, 'Rabbits: 5'], ['turkey', 'TURKEY', 5, 'Turkeys: 5']].forEach(([kind, title, n, text], i) => {
+    hint(`${name}, pick a bounty. That animal pays double`);
+    [['deer', 'DEER', 2, 'Deer: fast'], ['rabbit', 'RABBIT', 2, 'Rabbits: tiny'], ['turkey', 'TURKEY', 2, 'Turkeys: flocks']].forEach(([kind, title, n, text], i) => {
       const t = tag(title, n, ART[kind]);
       t.rotation.set(-Math.PI / 2 + 0.3, 0, [0.09, -0.04, -0.11][i]);
       t.position.y = 0.07;
@@ -233,17 +233,17 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
         pick.animal = kind; sfx.paper();
         const from = t.position.clone();
         items.forEach((o) => { o.plate.visible = false; o.onClick = null; });
-        tween(0.45, (k) => { t.position.set(from.x, from.y + 0.3 * ease(k), from.z + 0.12 * ease(k)); t.rotation.x = -Math.PI / 2 + 0.3 + ease(k) * 0.75; t.rotation.z *= 1 - k; }, turnAround);
+        tween(0.28, (k) => { t.position.set(from.x, from.y + 0.3 * ease(k), from.z + 0.12 * ease(k)); t.rotation.x = -Math.PI / 2 + 0.3 + ease(k) * 0.75; t.rotation.z *= 1 - k; }, turnAround);
       }, { size: [0.36, 0.12, 0.54], tagUp: 0.34, tagW: 0.44 });
       it.lift = 0.09;
     });
   }
   function turnAround() {
     hint(''); sfx.whoosh();
-    tween(1.25, (k) => { const e = ease(k); camera.rotation.y = Math.PI * e; camera.rotation.x = -0.62 + 0.53 * e; camera.position.z = 0.02 + 0.45 * e; }, () => { clear(); rackStage(); }, 0.35);
+    tween(0.7, (k) => { const e = ease(k); camera.rotation.y = Math.PI * e; camera.rotation.x = -0.62 + 0.53 * e; camera.position.z = 0.02 + 0.45 * e; }, () => { clear(); rackStage(); }, 0.05);
   }
   function rackStage() {
-    hint('Take a gun off the rack');
+    hint('Kar98k: one shot, one deer.  Colt: rapid fire.');
     const spot = new THREE.PointLight(0xffe0b8, 5, 5); spot.position.set(0, 2.25, 1.15); scene.add(spot);
     for (const [kind, x, text, scale, w] of [['remington', 0.58, 'Kar98k', 1.05, 1.2], ['colt', -0.62, 'Colt Single Action', 2.1, 0.75]]) {
       const model = makeGun(kind), gun = new THREE.Group();
@@ -270,12 +270,12 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
           turned = angle;
         }
       };
-      item(gun, [x, 1.36, 2.17], text, () => { pick.gun = kind; sfx.prime(kind); items.forEach((o) => { o.onClick = null; }); tween(0.5, (k) => { gun.position.z = -0.5 * ease(k); }, () => onDone(pick)); },
+      item(gun, [x, 1.36, 2.17], text, () => { pick.gun = kind; sfx.prime(kind); items.forEach((o) => { o.onClick = null; }); tween(0.3, (k) => { gun.position.z = -0.5 * ease(k); }, () => onDone(pick)); },
         { size: [w, 0.34, 0.2], tagUp: 0.3, hover: animate });
     }
   }
   function gearStage() {
-    hint('Take a knife or a flashlight');
+    hint('Flashlight to see them coming, or a knife that hits like a truck (F)');
     const done = (attach) => () => { pick.attach = attach; pick.gun = 'shotgun'; sfx.click(); clear(); shellStage(); };
     const t = torch(); t.rotation.y = 0.5; t.position.y = 0.075;
     item(t, [-0.42, 0.8, -0.55], 'Flashlight', done('flashlight'), { size: [0.5, 0.18, 0.3], tagUp: 0.25, tagW: 0.5 });
@@ -285,7 +285,7 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
   function shellStage() {
     pouch = pocket(); pouch.position.set(0, -0.17, -0.62); pouch.scale.setScalar(0.62); camera.add(pouch);
     pouch.traverse((o) => { o.castShadow = false; });
-    const show = () => hint(`Pocket your shells in firing order (${pick.shells.length}/6)` + (pick.shells.length ? `\n${pick.shells.map((s) => s === 'slug' ? 'SLUG' : 'BUCK').join('  ')}` : ''));
+    const show = () => hint(`Pocket your shells in firing order (${pick.shells.length}/6). Every reload repeats it.` + (pick.shells.length ? `\n${pick.shells.map((s) => s === 'slug' ? 'SLUG' : 'BUCK').join('  ')}` : ''));
     show();
     for (const [type, x, text] of [['buck', -0.36, 'Buckshot'], ['slug', 0.36, 'Slug']]) {
       // six standing on the table; each one you take is gone from it
@@ -302,17 +302,17 @@ export function makeCamp(mode, { camera, shine, hint, name, onDone }) {
         const aim = (Math.random() - 0.5) * 0.08;
         // carried over the mouth of the pocket, then dropped in to rest on the bottom of it
         const over = -0.09, rest = -0.315, deep = -0.65;
-        tween(0.65, (k) => {
+        tween(0.4, (k) => {
           const a = ease(k / 0.7), drop = ease((k - 0.7) / 0.3);
           s.position.set(from.x + (aim - from.x) * a, from.y + (over - from.y) * a + Math.sin(a * Math.PI) * 0.1 + (rest - over) * drop, from.z + (deep - from.z) * a);
           s.rotation.z = Math.sin(a * Math.PI) * 1.1;
           s.scale.setScalar(1 - 0.25 * a);
         }, () => { camera.remove(s); pouch.position.y = -0.17; });
-        tween(0.2, (k) => { pouch.position.y = -0.17 - Math.sin(k * Math.PI) * 0.012; }, null, 0.45);
+        tween(0.2, (k) => { pouch.position.y = -0.17 - Math.sin(k * Math.PI) * 0.012; }, null, 0.28);
         if (pick.shells.length === 6) {
           items.forEach((o) => { o.onClick = null; o.plate.visible = false; });
-          tween(0.1, () => {}, () => { sfx.click(); bulb.userData.off = true; }, 1.0);
-          tween(0.5, () => {}, () => onDone(pick), 1.1);
+          tween(0.1, () => {}, () => { sfx.click(); bulb.userData.off = true; }, 0.45);
+          tween(0.5, () => {}, () => onDone(pick), 0.3);
         }
       }, { size: [0.28, 0.24, 0.24], tagUp: 0.3, tagW: 0.42 });
     }

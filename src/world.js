@@ -1,115 +1,64 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
-import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { groundMaterial } from './terrain.js';
-import { makeCrowns, crownMaterial } from './trees.js';
-import { HAZE, hazeSky, makeMist } from './haze.js';
+import { makeGrowth, makeSplinters, glowMaterial, makePad } from './crystals.js';
+import { HAZE, makeMist } from './haze.js';
+import { glow as dot } from './ballistics.js';
+import { makeSky } from './sky.js';
 
-export const BOUND = 90; // edge of the night forest; the daytime one never ends
 // the land repeats every SIZE metres, so everything on it has to repeat too
 export const SIZE = 200;
 export const wrapD = (d) => d - SIZE * Math.round(d / SIZE);
 const F = Math.PI * 2 / SIZE;
+// dunes big enough to slide down and jump off
 export const height = (x, z) =>
-  Math.sin(x * F * 2) * Math.cos(z * F) * 2.2 + Math.sin(x * F * 4 + z * F * 3) * 0.5;
+  Math.sin(x * F * 2) * Math.cos(z * F) * 2.8 + Math.sin(x * F * 4 + z * F * 3) * 1.1 + Math.cos(z * F * 6 - x * F * 2) * 0.6;
 const CHUNKS = 8, STEP = SIZE / CHUNKS;
 const chunkOf = (x, z) => Math.min(CHUNKS - 1, Math.floor((z + SIZE / 2) / STEP)) * CHUNKS + Math.min(CHUNKS - 1, Math.floor((x + SIZE / 2) / STEP));
 
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const MOTES = 700, MOTE_BOX = 30;
 
-function canvasTex(size, draw, repeat = 1) {
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  draw(c.getContext('2d'), size);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(repeat, repeat);
-  t.anisotropy = 8;
-  return t;
-}
-// soft round dab, used to paint smooth textures and the sun glint
-function dab(g, x, y, r, color, alpha = 1) {
-  const grad = g.createRadialGradient(x, y, 0, x, y, r);
-  grad.addColorStop(0, `rgba(${color},${alpha})`); grad.addColorStop(1, `rgba(${color},0)`);
-  g.fillStyle = grad; g.fillRect(x - r, y - r, r * 2, r * 2);
-}
-const glow = (color, ring) => canvasTex(256, (g) => {
-  if (!ring) { dab(g, 128, 128, 128, color, 0.6); dab(g, 128, 128, 30, '255,255,255', 1);
-    g.strokeStyle = `rgba(${color},0.35)`; g.lineWidth = 2;
-    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + 0.2; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.cos(a) * 126, 128 + Math.sin(a) * 126); g.stroke(); }
-  } else { const gr = g.createRadialGradient(128, 128, 60, 128, 128, 120); gr.addColorStop(0, `rgba(${color},0.05)`); gr.addColorStop(0.8, `rgba(${color},0.22)`); gr.addColorStop(1, `rgba(${color},0)`); g.fillStyle = gr; g.fillRect(0, 0, 256, 256); }
-});
-const speckle = (base, colors, n) => (g, s) => {
-  g.fillStyle = base; g.fillRect(0, 0, s, s);
-  for (let i = 0; i < n; i++) {
-    g.fillStyle = colors[(rnd() * colors.length) | 0];
-    g.fillRect(rnd() * s, rnd() * s, 1 + rnd() * 3, 1 + rnd() * 6);
-  }
-};
-
-// bare: just the field, with no trees or rocks (the tutorial)
+// bare: just the dunes, with nothing standing on them (the tutorial)
 export function buildWorld(night, bare = false) {
   seed = 7;
   const scene = new THREE.Scene();
-  const trunks = [];
-  const wind = { value: 0 };
+  const trunks = []; // everything solid enough to stop you or a bullet
+  // shared by the ground, the crystals and the sky
+  const fx = {
+    uTime: { value: 0 }, uBeat: { value: 0 }, uPower: { value: night ? 1.1 : 0.75 },
+    uPulse: { value: new THREE.Vector4(0, 0, 0, 0) }, uLine: { value: new THREE.Color(night ? 0x12b8ff : 0xff5ac0) },
+  };
 
+  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(73), THREE.MathUtils.degToRad(150));
+  const sky = makeSky(night, sunDir);
+  sky.material.uniforms.uTime = fx.uTime;
+  scene.add(sky);
+  scene.userData.sky = sky;
+  scene.fog = new THREE.FogExp2(night ? HAZE.night : HAZE.day, night ? 0.017 : 0.0105);
   if (night) {
-    scene.background = new THREE.Color(0x020409);
-    scene.fog = new THREE.FogExp2(0x020409, 0.045);
-    scene.add(new THREE.HemisphereLight(0x4a628f, 0x080b10, 0.42));
-    const moon = new THREE.DirectionalLight(0x8fadE6, 0.45);
-    moon.position.set(30, 45, -70); scene.add(moon);
-    const disc = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow('170,195,255'), fog: false, depthWrite: false }));
-    disc.position.set(120, 140, -300); disc.scale.setScalar(55); scene.add(disc);
-    // stars, so there is a sky to look up at
-    const pts = [];
-    for (let i = 0; i < 1400; i++) {
-      const a = rnd() * 6.283, h = 0.08 + rnd() * 0.92, r = Math.sqrt(1 - h * h) * 400;
-      pts.push(Math.cos(a) * r, h * 400, Math.sin(a) * r);
-    }
-    const stars = new THREE.BufferGeometry();
-    stars.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xaebbd8, size: 1.6, sizeAttenuation: false, fog: false })));
-    seed = 7;
+    scene.add(new THREE.HemisphereLight(0x6f8cff, 0x2a1450, 1.1));
+    const moon = new THREE.DirectionalLight(0x7fb4ff, 1.3);
+    moon.position.set(40, 45, -70); scene.add(moon);
   } else {
-    scene.fog = new THREE.FogExp2(HAZE, 0.0115);
-    const sky = new Sky(); sky.scale.setScalar(4000);
-    const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(73), THREE.MathUtils.degToRad(150));
-    sky.material.uniforms.sunPosition.value.copy(sunDir);
-    sky.material.uniforms.turbidity.value = 2.5;
-    sky.material.uniforms.rayleigh.value = 2.2;
-    sky.material.uniforms.mieCoefficient.value = 0.002;
-    sky.material.uniforms.mieDirectionalG.value = 0.85;
-    scene.add(sky);
-    hazeSky(sky);
-    scene.userData.sky = sky;
-    scene.add(new THREE.HemisphereLight(0xd6dcd6, 0x6a5a3c, 0.65));
-    const sun = new THREE.DirectionalLight(0xffcf8a, 3.3);
+    scene.add(new THREE.HemisphereLight(0xb48cff, 0x7a3050, 0.85));
+    const sun = new THREE.DirectionalLight(0xff9a5a, 3.6);
     sun.position.copy(sunDir).multiplyScalar(80);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, far: 220 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
-    sun.shadow.radius = 6;
-    const flare = new Lensflare();
-    flare.addElement(new LensflareElement(glow('255,214,150'), 260, 0));
-    for (const [size, at, c] of [[70, 0.3, '255,190,120'], [90, 0.55, '160,220,255'], [60, 0.75, '255,230,180'], [130, 1, '190,160,255']]) flare.addElement(new LensflareElement(glow(c, true), size, at));
-    flare.position.copy(sunDir).multiplyScalar(1000);
-    scene.add(flare);
-    scene.userData.flare = flare;
+    sun.shadow.radius = 5;
     scene.add(sun, sun.target);
     scene.userData.sun = sun; scene.userData.sunDir = sunDir;
   }
 
-  // the forest is cut into squares; in daylight each one hops to whichever side of you it is nearest
-  const grassRoot = new THREE.Group(); scene.add(grassRoot);
+  // the land is cut into squares; each one hops to whichever side of you it is nearest
   const chunks = Array.from({ length: CHUNKS * CHUNKS }, (_, i) => {
-    const solid = new THREE.Group(), turf = new THREE.Group();
-    scene.add(solid); grassRoot.add(turf);
-    return { solid, turf, x: -SIZE / 2 + (i % CHUNKS + 0.5) * STEP, z: -SIZE / 2 + (Math.floor(i / CHUNKS) + 0.5) * STEP };
+    const solid = new THREE.Group();
+    scene.add(solid);
+    return { solid, x: -SIZE / 2 + (i % CHUNKS + 0.5) * STEP, z: -SIZE / 2 + (Math.floor(i / CHUNKS) + 0.5) * STEP };
   });
   const split = (items) => {
     const parts = chunks.map(() => []);
@@ -126,77 +75,49 @@ export function buildWorld(night, bare = false) {
       n.set(height(x - 0.5, z) - height(x + 0.5, z), 1, height(x, z - 0.5) - height(x, z + 0.5)).normalize();
       nrm.setXYZ(i, n.x, n.y, n.z);
     }
-    // its material is painted last, once we know where the trees and rocks are
+    // its material is painted last, once we know where the crystals and rocks are
     const mesh = new THREE.Mesh(geo);
     mesh.receiveShadow = true;
     c.solid.add(mesh);
     return mesh;
   });
+  const m = new THREE.Object3D();
 
-  // grass
-  const blade = new THREE.PlaneGeometry(0.035, 0.55, 2, 6).translate(0, 0.27, 0);
-  const bp = blade.attributes.position, shade = [];
-  for (let i = 0; i < bp.count; i++) {
-    const h = bp.getY(i) / 0.55;
-    bp.setXYZ(i, bp.getX(i) * (1 - h * 0.92), bp.getY(i), h * h * 0.14);
-    const v = 0.35 + h * 0.9; shade.push(v, v, v * 0.9);
+  // launch pads, spread out on a loose grid
+  const pads = [], padGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3dffb0).multiplyScalar(1.6), fog: false });
+  for (let i = 0; i < (bare ? 0 : 16); i++) {
+    const x = ((i % 4) + 0.5) * 50 - 100 + (rnd() - 0.5) * 24, z = (Math.floor(i / 4) + 0.5) * 50 - 100 + (rnd() - 0.5) * 24;
+    pads.push({ x, z });
   }
-  blade.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
-  blade.computeVertexNormals();
-  if (!night) for (let i = 0; i < bp.count; i++) { blade.attributes.normal.setXYZ(i, 0, 1, 0); const h = bp.getY(i) / 0.55, v = 0.6 + h * 0.6; blade.attributes.color.setXYZ(i, v, v, v * 0.85); }
-  const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  grassMat.onBeforeCompile = (s) => {
-    s.uniforms.uTime = wind;
-    // both sides of a daytime blade keep the upward normal, so neither side turns black
-    if (!night) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
-    s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
-      `#include <begin_vertex>
-       transformed.x += sin(uTime*1.7 + instanceMatrix[3].x*0.6 + instanceMatrix[3].z*0.4) * position.y*position.y*0.3;`);
-  };
-  grassMat.customProgramCacheKey = () => (night ? 'blade-night' : 'blade-day');
-  const m = new THREE.Object3D(), col = new THREE.Color();
-  const tufts = [];
-  let clumpX = 0, clumpZ = 0;
-  for (let i = 0; i < 120000; i++) {
-    if (i % 9 === 0) { clumpX = (rnd() - 0.5) * SIZE; clumpZ = (rnd() - 0.5) * SIZE; }
-    const x = wrapD(clumpX + (rnd() - 0.5) * 0.7), z = wrapD(clumpZ + (rnd() - 0.5) * 0.7);
-    tufts.push([x, z, (rnd() - 0.5) * 0.4, rnd() * 6.28, (rnd() - 0.5) * 0.4, 0.5 + rnd() * 0.9, rnd(), rnd()]);
-  }
-  split(tufts).forEach((list, c) => {
-    const grass = new THREE.InstancedMesh(blade, grassMat, list.length);
-    list.forEach(([x, z, rx, ry, rz, s, h, l], i) => {
-      m.position.set(x, height(x, z), z); m.rotation.set(rx, ry, rz); m.scale.setScalar(s);
-      m.updateMatrix(); grass.setMatrixAt(i, m.matrix);
-      if (night) col.setHSL(0.19 + h * 0.07, 0.42, 0.22 + l * 0.12); else col.setHSL(0.14 + h * 0.09, 0.42, 0.34 + l * 0.16);
-      grass.setColorAt(i, col);
-    });
-    grass.receiveShadow = true;
-    chunks[c].turf.add(grass);
+  pads.forEach((p) => {
+    p.obj = makePad(padGlow); p.obj.position.set(p.x, height(p.x, p.z) + 0.05, p.z);
+    chunks[chunkOf(p.x, p.z)].solid.add(p.obj);
   });
-  scene.userData.grass = grassRoot;
 
-  // trees
+  // crystals and mushrooms: [x, z, size, shape, colour, turn]
   const spots = [];
-  while (spots.length < (bare ? 0 : night ? 350 : 215)) {
+  while (spots.length < (bare ? 0 : 150)) {
     const x = (rnd() - 0.5) * SIZE, z = (rnd() - 0.5) * SIZE;
-    if (Math.hypot(x, z) > 9) spots.push([x, z, 0.7 + rnd() * 0.8]);
+    if (Math.hypot(x, z) < 10 || pads.some((p) => Math.hypot(p.x - x, p.z - z) < 5)) continue;
+    const kind = rnd() < 0.28 ? 3 : (rnd() * 3) | 0;
+    spots.push([x, z, 0.6 + rnd() * 0.8, kind, (rnd() * 4) | 0, rnd() * 6]);
   }
-  const bark = canvasTex(256, speckle('#4a3b2c', ['#2c2219', '#66533d', '#3a2e22'], 2600), 2);
-  const trunkGeo = new THREE.CylinderGeometry(0.1, 0.3, 8, 8).translate(0, 4, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ map: bark, roughness: 1 });
-  const needles = crownMaterial(scene.userData.sunDir);
+  const glow = glowMaterial(night ? 1.25 : 0.95, fx);
   split(spots).forEach((list, c) => {
     if (!list.length) return;
-    const trunkI = new THREE.InstancedMesh(trunkGeo, trunkMat, list.length);
-    list.forEach(([x, z, s], i) => {
-      m.position.set(x, height(x, z) - 0.2, z); m.rotation.set(0, rnd() * 6, 0); m.scale.setScalar(s); m.updateMatrix();
-      trunkI.setMatrixAt(i, m.matrix);
-      trunks.push({ x, z, r: 0.25 * s });
-    });
-    trunkI.castShadow = true;
-    chunks[c].solid.add(trunkI, ...makeCrowns(list, height, needles));
+    chunks[c].solid.add(...makeGrowth(list, height, glow));
+    for (const [x, z, s, kind] of list) trunks.push({ x, z, r: (kind === 3 ? 0.35 : 0.7) * s });
   });
-  scene.userData.foliage = needles;
+
+  // splinters, thickest round the clusters. They give the ground something to rush past.
+  const bits = [];
+  for (let i = 0; i < 4200; i++) {
+    const near = spots.length && rnd() < 0.55 && spots[(rnd() * spots.length) | 0];
+    const a = rnd() * 6.28, r = 0.8 + rnd() * rnd() * 7;
+    const x = near ? wrapD(near[0] + Math.cos(a) * r) : (rnd() - 0.5) * SIZE, z = near ? wrapD(near[1] + Math.sin(a) * r) : (rnd() - 0.5) * SIZE;
+    bits.push([x, z, 0.4 + rnd() * 1.1, rnd() * 6.28, near ? near[4] : (rnd() * 4) | 0]);
+  }
+  split(bits).forEach((list, c) => { if (list.length) chunks[c].solid.add(makeSplinters(list, height, glow)); });
 
   // rocks
   const rock = new THREE.IcosahedronGeometry(1, 2);
@@ -207,9 +128,9 @@ export function buildWorld(night, bare = false) {
     rp.setXYZ(i, v.x, v.y * 0.6, v.z);
   }
   rock.computeVertexNormals();
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6b6a63, roughness: 0.95, map: bark });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x3d2f52, roughness: 0.8 });
   const stones = [];
-  for (let i = 0; i < (bare ? 0 : 100); i++) stones.push([(rnd() - 0.5) * SIZE, (rnd() - 0.5) * SIZE, 0.15 + rnd() * 0.6, rnd(), rnd() * 6, rnd()]);
+  for (let i = 0; i < (bare ? 0 : 130); i++) stones.push([(rnd() - 0.5) * SIZE, (rnd() - 0.5) * SIZE, 0.15 + rnd() * 0.6, rnd(), rnd() * 6, rnd()]);
   split(stones).forEach((list, c) => {
     if (!list.length) return;
     const rocks = new THREE.InstancedMesh(rock, stoneMat, list.length);
@@ -220,14 +141,43 @@ export function buildWorld(night, bare = false) {
     rocks.castShadow = rocks.receiveShadow = true;
     chunks[c].solid.add(rocks);
   });
-  const soil = groundMaterial(spots, stones, height, SIZE, !night);
+  const soil = groundMaterial(spots, stones, height, SIZE, fx);
   ground.forEach((g) => { g.material = soil; });
 
-  const follow = night ? () => {} : (pos) => {
-    for (const c of chunks) {
-      const x = SIZE * Math.round((pos.x - c.x) / SIZE), z = SIZE * Math.round((pos.z - c.z) / SIZE);
-      c.solid.position.set(x, 0, z); c.turf.position.set(x, 0, z);
-    }
+  // sparks hanging in the air; they stream past when you move fast
+  const mp = new Float32Array(MOTES * 3), mc = new Float32Array(MOTES * 3), c = new THREE.Color();
+  for (let i = 0; i < MOTES; i++) {
+    mp.set([(rnd() - 0.5) * MOTE_BOX * 2, rnd() * 9, (rnd() - 0.5) * MOTE_BOX * 2], i * 3);
+    c.setHex([0x18e0ff, 0xff6ac8, 0xffb060][i % 3]).toArray(mc, i * 3);
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(mp, 3)); moteGeo.setAttribute('color', new THREE.BufferAttribute(mc, 3));
+  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ size: 0.09, map: dot(), vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+  motes.frustumCulled = false; scene.add(motes);
+  scene.userData.motes = motes;
+
+  let pulseAge = 9;
+  return {
+    scene, trunks, pads, fx, mist: makeMist(scene, night),
+    pulse(x, z, strength = 1) { fx.uPulse.value.set(wrapD(x), wrapD(z), 0, strength); pulseAge = 0; },
+    follow(pos) {
+      for (const k of chunks) k.solid.position.set(SIZE * Math.round((pos.x - k.x) / SIZE), 0, SIZE * Math.round((pos.z - k.z) / SIZE));
+    },
+    update(dt, camera) {
+      fx.uTime.value += dt;
+      fx.uBeat.value = Math.max(0, fx.uBeat.value - dt * 3.5);
+      pulseAge += dt;
+      fx.uPulse.value.z = pulseAge * 26; fx.uPulse.value.w *= Math.exp(-dt * 2.6);
+      sky.position.copy(camera.position);
+      pads.forEach((p) => p.obj.userData.tick(fx.uTime.value));
+      const box = MOTE_BOX * 2, floor = height(camera.position.x, camera.position.z);
+      for (let i = 0; i < MOTES; i++) {
+        const dx = mp[i * 3] - camera.position.x, dz = mp[i * 3 + 2] - camera.position.z;
+        mp[i * 3] -= box * Math.round(dx / box); mp[i * 3 + 2] -= box * Math.round(dz / box);
+        const y = mp[i * 3 + 1] + dt * (0.25 + (i % 7) * 0.06);
+        mp[i * 3 + 1] = y > floor + 10 ? floor - 1 : y < floor - 2 ? floor + 9 : y;
+      }
+      moteGeo.attributes.position.needsUpdate = true;
+    },
   };
-  return { scene, trunks, wind, follow, mist: makeMist(scene, night) };
 }

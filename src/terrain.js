@@ -1,4 +1,5 @@
-// Texture splatting: four ground materials, blended by a painted control map.
+// Texture splatting: four ground materials, blended by a painted control map,
+// with glowing contour lines and a shockwave that rolls out from each kill.
 import * as THREE from 'three';
 
 const MAP = 512;
@@ -35,43 +36,32 @@ function blobs(g, s, rnd, wrap, base, colours, n, min, max, squash = 1) {
     wrap(rnd() * s, rnd() * s, r, (x, y) => { g.beginPath(); g.ellipse(x, y, r, r * squash, a, 0, 6.29); g.fill(); });
   }
 }
-const meadow = () => tile((g, s, rnd, wrap) => {
-  blobs(g, s, rnd, wrap, '#6d7040', ['#666a3a', '#747644', '#6a6c3c', '#77713f'], 500, 10, 40);
-  g.lineCap = 'round';
-  for (let i = 0; i < 11000; i++) {
-    const lean = (rnd() - 0.5) * 9, len = 4 + rnd() * 9;
-    g.lineWidth = 0.8 + rnd() * 1.1;
-    g.strokeStyle = ['#8a8c4e', '#9c9858', '#585e31', '#b0a466', '#747d40', '#62683a'][(rnd() * 6) | 0];
-    wrap(rnd() * s, rnd() * s, 16, (x, y) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + lean, y - len); g.stroke(); });
-  }
-});
 const textures = () => ({
+  // packed sand
   dirt: tile((g, s, rnd, wrap) => {
-    blobs(g, s, rnd, wrap, '#6a5238', ['#5a442d', '#76603f', '#63492f'], 500, 6, 30);
-    blobs(g, s, rnd, wrap, null, ['#8b7758', '#44331f', '#9a8a6c', '#3b2c1b'], 2600, 1, 4, 0.7);
+    blobs(g, s, rnd, wrap, '#3a2148', ['#331c42', '#43274f', '#3b2050'], 500, 6, 30);
+    blobs(g, s, rnd, wrap, null, ['#5b3a66', '#26142f', '#6d4873', '#201028'], 2600, 1, 4, 0.7);
   }),
-  grass: tile((g, s, rnd, wrap) => {
-    blobs(g, s, rnd, wrap, '#47552a', ['#3c4a22', '#556430', '#4a5a28'], 420, 8, 34);
-    g.lineCap = 'round'; g.lineWidth = 1.8;
-    for (let i = 0; i < 4200; i++) {
-      const lean = (rnd() - 0.5) * 16, len = 7 + rnd() * 15;
-      g.strokeStyle = ['#6f8238', '#829446', '#33411b', '#9a9a55', '#4f6427'][(rnd() * 5) | 0];
-      wrap(rnd() * s, rnd() * s, 24, (x, y) => { g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + lean * 0.3, y - len * 0.7, x + lean, y - len); g.stroke(); });
+  // loose sand, combed by the wind
+  sand: tile((g, s, rnd, wrap) => {
+    blobs(g, s, rnd, wrap, '#6b3566', ['#643060', '#733b6a', '#6a3270', '#7a3f66'], 420, 10, 38);
+    for (let y = 0; y < s; y += 16) {
+      for (const [dy, colour] of [[0, 'rgba(255,170,190,.16)'], [6, 'rgba(25,5,45,.22)']]) {
+        g.strokeStyle = colour; g.lineWidth = 5; g.beginPath();
+        for (let x = 0; x <= s; x += 8) g.lineTo(x, y + dy + Math.sin(x / s * Math.PI * 4 + y * 0.05) * 5 + Math.sin(x / s * Math.PI * 10) * 2);
+        g.stroke();
+      }
     }
+    blobs(g, s, rnd, wrap, null, ['#a0608c', '#4a2350', '#c98aa8'], 2200, 0.5, 1.6);
   }),
-  litter: tile((g, s, rnd, wrap) => {
-    blobs(g, s, rnd, wrap, '#4a3420', ['#3d2a18', '#573d24'], 300, 8, 30);
-    g.lineWidth = 1.6;
-    for (let i = 0; i < 3200; i++) { // fallen needles
-      const a = rnd() * 6.28, l = 6 + rnd() * 14;
-      g.strokeStyle = ['#9a6b36', '#b08246', '#6e4a26', '#2e2012', '#84602f'][(rnd() * 5) | 0];
-      wrap(rnd() * s, rnd() * s, l, (x, y) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); });
-    }
-    blobs(g, s, rnd, wrap, null, ['#8a5a2a', '#a4773c', '#5e3d1e'], 90, 5, 10, 0.5);
+  // crystal dust round the clusters; it glows
+  dust: tile((g, s, rnd, wrap) => {
+    blobs(g, s, rnd, wrap, '#10203a', ['#0d1830', '#142a48'], 300, 8, 30);
+    blobs(g, s, rnd, wrap, null, ['#1fa8c8', '#35e0ff', '#1b6f9a', '#8f5cff', '#0c3c58'], 1500, 0.8, 3.4, 0.6);
   }),
   rock: tile((g, s, rnd, wrap) => {
-    blobs(g, s, rnd, wrap, '#6c6a61', ['#5c5a52', '#7b786d', '#66645c'], 380, 8, 40);
-    blobs(g, s, rnd, wrap, null, ['#8f8c80', '#454440', '#a09d90', '#56603f'], 1800, 1, 6, 0.6);
+    blobs(g, s, rnd, wrap, '#2a2238', ['#221b30', '#362c46', '#2c2440'], 380, 8, 40);
+    blobs(g, s, rnd, wrap, null, ['#4c3f60', '#181222', '#5d4d74', '#33264a'], 1800, 1, 6, 0.6);
     g.strokeStyle = 'rgba(30,30,28,.55)'; g.lineWidth = 2;
     for (let i = 0; i < 60; i++) {
       let x = rnd() * s, y = rnd() * s; const pts = [[0, 0]];
@@ -81,8 +71,8 @@ const textures = () => ({
   }),
 });
 
-// where each material goes: needles under trees, stone round rocks and on slopes, bare dirt in patches
-function controlMap(trees, rocks, height, SPAN, day) {
+// where each material goes: glowing dust round the crystals, stone round rocks and on slopes, packed sand in patches
+function controlMap(trees, rocks, height, SPAN) {
   const data = new Uint8Array(MAP * MAP * 4), litter = new Float32Array(MAP * MAP), stone = new Float32Array(MAP * MAP);
   const texel = SPAN / MAP;
   const stamp = (field, x, z, radius) => {
@@ -98,9 +88,9 @@ function controlMap(trees, rocks, height, SPAN, day) {
     const k = j * MAP + i, x = i * texel - SPAN / 2, z = j * texel - SPAN / 2;
     const slope = Math.hypot(height(x + 1, z) - height(x - 1, z), height(x, z + 1) - height(x, z - 1)) / 2;
     const bare = THREE.MathUtils.smoothstep(fbm(x, z, 0.09, SPAN), 0.46, 0.66);
-    const rock = Math.min(1, stone[k] * fbm(x, z, 0.9, SPAN) * 1.6 + THREE.MathUtils.smoothstep(slope, 0.13, 0.2) * bare) * (day ? 0.3 : 1);
+    const rock = Math.min(1, stone[k] * fbm(x, z, 0.9, SPAN) * 1.6 + THREE.MathUtils.smoothstep(slope, 0.13, 0.2) * bare);
     const lit = Math.min(1 - rock, litter[k] * (0.4 + fbm(x, z, 0.6, SPAN)));
-    const dirt = (1 - rock - lit) * bare * (day ? 0.75 : 1);
+    const dirt = (1 - rock - lit) * bare;
     data.set([(1 - rock - lit - dirt) * 255, lit * 255, rock * 255, 255], k * 4);
   }
   const t = new THREE.DataTexture(data, MAP, MAP);
@@ -109,15 +99,15 @@ function controlMap(trees, rocks, height, SPAN, day) {
 }
 
 let cache;
-export function groundMaterial(trees, rocks, height, span, day) {
-  const tex = { ...(cache ||= textures()) };
-  if (day) tex.grass = (cache.meadow ||= meadow());
+export function groundMaterial(trees, rocks, height, span, fx) {
+  const tex = (cache ||= textures());
   const material = new THREE.MeshStandardMaterial({ map: tex.dirt, roughness: 1 });
-  const control = controlMap(trees, rocks, height, span, day);
+  const control = controlMap(trees, rocks, height, span);
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uControl: { value: control }, uGrass: { value: tex.grass }, uLitter: { value: tex.litter }, uRock: { value: tex.rock } });
-    shader.vertexShader = 'varying vec2 vGround;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position.xz;');
-    shader.fragmentShader = `varying vec2 vGround;
+    Object.assign(shader.uniforms, { uControl: { value: control }, uGrass: { value: tex.sand }, uLitter: { value: tex.dust }, uRock: { value: tex.rock } }, fx);
+    shader.vertexShader = 'varying vec2 vGround; varying float vHigh;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position.xz; vHigh = position.y;');
+    shader.fragmentShader = `varying vec2 vGround; varying float vHigh;
+uniform float uTime, uBeat, uPower; uniform vec4 uPulse; uniform vec3 uLine;
 uniform sampler2D uControl, uGrass, uLitter, uRock;
 // two scales of the same tile, so the repeat doesn't show
 vec3 ground(sampler2D t, float size) {
@@ -132,11 +122,20 @@ vec3 ground(sampler2D t, float size) {
   float top = max(max(b.r, b.g), max(b.b, b.a)) - 0.18;
   b = max(b - top, 0.0); b /= dot(b, vec4(1.0));
   diffuseColor.rgb *= cGrass * b.r + cLitter * b.g + cRock * b.b + cDirt * b.a;
-  ${day ? `vec2 q = vGround * 6.28318 / ${span.toFixed(1)};
-  float sweep = sin(q.x * 5.0 + 2.0 * sin(q.y * 3.0)) * sin(q.y * 7.0 + 2.0 * sin(q.x * 4.0));
-  diffuseColor.rgb *= mix(vec3(0.86, 0.95, 0.9), vec3(1.2, 1.08, 0.88), smoothstep(-0.7, 0.7, sweep));` : ''}
+`).replace('#include <emissivemap_fragment>', `
+  totalEmissiveRadiance += cLitter * cLitter * b.g * 2.2;
+  // contour lines, always about a pixel and a half wide, fading before they get dense enough to shimmer
+  float level = vHigh * 1.25, wide = fwidth(level);
+  float line = 1.0 - smoothstep(0.6, 1.8, abs(fract(level - 0.5) - 0.5) / max(wide, 1e-4));
+  line *= 1.0 - smoothstep(0.12, 0.4, wide);
+  float flow = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(vHigh * 1.6 - uTime * 1.8), 2.0);
+  totalEmissiveRadiance += uLine * line * flow * uPower * (0.8 + 0.8 * uBeat);
+  // the shockwave: uPulse = x, z, radius, strength
+  vec2 away = vGround - uPulse.xy; away -= ${span.toFixed(1)} * floor(away / ${span.toFixed(1)} + 0.5);
+  float ringD = length(away) - uPulse.z;
+  totalEmissiveRadiance += mix(uLine, vec3(1.0), 0.3) * uPulse.w * exp(-ringD * ringD * 1.6) * 1.6;
 `);
   };
-  material.customProgramCacheKey = () => (day ? 'meadow' : 'ground');
+  material.customProgramCacheKey = () => 'ground';
   return material;
 }

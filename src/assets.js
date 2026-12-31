@@ -98,7 +98,7 @@ export function getModel(key) {
     mixer = new THREE.AnimationMixer(obj);
     if (idle) { mixer.clipAction(idle).play(); mixer.update(0.01); }
   }
-  const box = measure(wrap);
+  const box = (gltf.userData.box ||= measure(wrap)); // slow, and always the same, so only once per model
   const s = box.getSize(new THREE.Vector3());
   const k = cfg.size / Math.max(s.x, s.z);
   const c = box.getCenter(new THREE.Vector3());

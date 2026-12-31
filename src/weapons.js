@@ -181,35 +181,35 @@ export function muzzleFlare() {
   return sprite;
 }
 
+// cycle = seconds between shots, reload = seconds to refill. You never run out, you only run dry.
+export const SPECS = {
+  remington: { name: 'KAR98K', mag: 5, cycle: 0.55, reload: 1.3, damage: 100 },
+  colt: { name: 'COLT .45', mag: 6, cycle: 0.19, reload: 0.85, damage: 46 },
+  shotgun: { name: '12 GAUGE', mag: 6, cycle: 0.42, reload: 1.05, damage: 95 }, // damage of a slug
+};
+const PELLET = 11.5;
+
 export class Weapon {
-  // ready = a round is chambered / hammer cocked. The first round starts ready.
+  // ready = a round is chambered / hammer cocked. shells = firing order for the shotgun.
   constructor(kind, shells) {
-    this.kind = kind; this.ready = true; this.shells = shells;
-    if (kind === 'remington') { this.mag = 3; this.spare = 2; }
-    else if (kind === 'colt') { this.mag = 6; this.spare = 0; }
-    else { this.mag = shells.length; this.spare = 0; }
+    this.kind = kind; this.spec = SPECS[kind]; this.shells = shells; this.ready = true; this.mag = this.spec.mag;
   }
-  get empty() { return this.mag === 0 && this.spare === 0; }
-  fire() {
-    if (!this.mag) return { error: this.spare ? 'Magazine empty. Press R to reload' : 'Out of ammo' };
-    if (!this.ready) return { error: this.kind === 'colt' ? 'Press B to cock the hammer' : 'Press B to work the action' };
-    this.ready = false; this.mag--;
-    return { shell: this.kind === 'shotgun' ? this.shells[this.shells.length - this.mag - 1] : 'bullet' };
+  // free = overdrive: the shot costs nothing
+  fire(free) {
+    if (!this.mag || !this.ready) return null;
+    const shell = this.kind === 'shotgun' ? this.shells[(this.shells.length - this.mag) % this.shells.length] : 'bullet';
+    this.ready = false;
+    if (!free) this.mag--;
+    return shell;
   }
-  prime() {
-    if (this.ready) return 'Already primed';
-    if (!this.mag) return this.spare ? 'Magazine empty. Press R to reload' : 'Out of ammo';
-    this.ready = true; return null;
-  }
-  reload() {
-    if (this.kind !== 'remington') return this.kind === 'colt' ? 'The Colt has one cylinder of 6' : 'You only brought 6 shells';
-    if (this.mag) return 'Finish this magazine first';
-    if (!this.spare) return 'No magazines left';
-    this.spare--; this.mag = 3; this.ready = false; return null;
+  fill() { this.mag = this.spec.mag; this.ready = true; }
+  // n = how many projectiles landed on it
+  damage(shell, n, dist, head) {
+    const base = shell === 'buck' ? n * PELLET * THREE.MathUtils.clamp(1.25 - dist / 45, 0.15, 1) : this.spec.damage;
+    return base * (head ? 2 : 1);
   }
   label() {
-    if (this.kind === 'remington') return `Kar98k\n${'▮'.repeat(this.mag)}${'▯'.repeat(3 - this.mag)}  mags left: ${this.spare}`;
-    if (this.kind === 'colt') return `Colt Single Action\n${'●'.repeat(this.mag)}${'○'.repeat(6 - this.mag)}`;
-    return `12 gauge\n${this.shells.slice(this.shells.length - this.mag).map((s) => s === 'slug' ? 'SLUG' : 'BUCK').join(' ') || 'empty'}`;
+    if (this.kind !== 'shotgun') return `${'▮'.repeat(this.mag)}${'▯'.repeat(this.spec.mag - this.mag)}`;
+    return this.shells.slice(this.shells.length - this.mag).map((s) => (s === 'slug' ? 'S' : 'B')).join(' ') || 'EMPTY';
   }
 }

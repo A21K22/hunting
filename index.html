@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Timberline Hunt</title>
+<title>Neon Hunt</title>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
@@ -11,22 +11,28 @@
 </head>
 <body>
 <div id="menu" class="screen">
-  <h1>Timberline Hunt</h1>
+  <h1>Neon Hunt</h1>
   <input id="name" maxlength="20" placeholder="Your name" autocomplete="off">
   <button id="tutorial">Tutorial</button>
-  <div class="row"><button data-mode="day">Day</button><button data-mode="night">Night</button></div>
+  <div class="row"><button data-mode="day">Sunset<small>Beat the clock</small></button><button data-mode="night">Midnight<small>Survive the waves</small></button></div>
 </div>
+<div id="speed"></div>
 <div id="hud" class="hidden">
-  <div id="objective"></div>
-  <div id="ammo"></div>
-  <div id="crosshair">+</div>
+  <div id="left"><div id="objective"></div><div id="hearts"></div></div>
+  <div id="timer"></div>
+  <div id="right"><div id="score"></div><div id="combo"><span id="comboX"></span><i><b id="comboBar"></b></i></div></div>
+  <div id="moves"><span id="dash"></span><small>DASH</small></div>
+  <div id="ammoBox"><small id="gunName"></small><span id="ammo"></span></div>
   <div id="scope" class="hidden"></div>
+  <div id="crosshair"></div>
+  <div id="hit"></div>
+  <div id="focusBar"><b id="focus"></b></div>
   <div id="msg"></div>
-  <div id="prompt"></div>
+  <div id="pops"></div>
 </div>
 <div id="hint" class="hidden"></div>
-<div id="pause" class="screen hidden"><h2>Paused</h2><p>Click to keep hunting</p></div>
-<div id="end" class="screen hidden"><h2 id="endTitle"></h2><p id="endText"></p><button id="again">Back to menu</button></div>
+<div id="pause" class="screen hidden"><h2>Paused</h2><p>Click to keep hunting<br><br><small>WASD run · Space jump ×2 · E or Shift dash · C slide · Right click aim · F strike · R reload · M music</small></p></div>
+<div id="end" class="screen hidden"><h2 id="endTitle"></h2><div id="rank"></div><div id="endScore"></div><p id="endBest"></p><p id="endText"></p><div class="row"><button id="again">Run it back (R)</button><button id="home">Menu</button></div></div>
 <div id="fade"></div>
 <script type="module" src="src/main.js"></script>
 </body>
